@@ -1,6 +1,7 @@
 package dev.wheelradio
 
 import android.content.Context
+import java.util.Locale
 
 /**
  * Hand-picked stations per country, shown first and merged with the Radio Browser directory.
@@ -15,6 +16,34 @@ object CuratedStations {
                 Station.listFromJson(it.readText())
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** Country codes (upper case) that have a curated list. */
+    fun countryCodes(context: Context): List<String> =
+        context.assets.list("").orEmpty()
+            .filter { it.startsWith("stations_") && it.endsWith(".json") }
+            .map { it.removePrefix("stations_").removeSuffix(".json").uppercase() }
+
+    /**
+     * The country grid without the directory (no internet): only countries with a curated list,
+     * which play offline-ready lists of the app's own stations.
+     */
+    fun countries(context: Context, home: String): List<Country> {
+        val all = countryCodes(context).mapNotNull { code ->
+            val count = forCountry(context, code).size
+            if (count == 0) null
+            else Country(code, Locale("", code).getDisplayCountry(Locale.ENGLISH).ifBlank { code }, count)
+        }
+        return RadioBrowser.sortCountries(all, home)
+    }
+
+    /** Every station shipped with the app: the default list (stations.json) and each country's curated list. */
+    fun all(context: Context): List<Station> {
+        val curated = countryCodes(context).flatMap { forCountry(context, it) }
+        val bundled = runCatching {
+            context.assets.open("stations.json").bufferedReader().use { Station.listFromJson(it.readText()) }
+        }.getOrDefault(emptyList())
+        return curated + bundled
     }
 
     /** Curated stations first, then directory stations that aren't already in the curated list. */

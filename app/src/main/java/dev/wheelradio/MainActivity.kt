@@ -2,6 +2,8 @@ package dev.wheelradio
 
 import android.content.ComponentName
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,6 +18,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
     private lateinit var model: AppModel
+    /** Reloads the country grid when the internet comes back after it failed (e.g. leaving a car park). */
+    private var network: NetworkMonitor? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +33,12 @@ class MainActivity : ComponentActivity() {
         }
         model.setShuffle = { on -> controller?.shuffleModeEnabled = on }
         model.pauseRadio = { controller?.pause() }
+        model.position = {
+            val c = controller
+            if (c == null) 0L to 0L
+            else c.currentPosition.coerceAtLeast(0) to (if (c.isCurrentMediaItemLive || c.duration == C.TIME_UNSET) 0L else c.duration)
+        }
+        model.seekTo = { ms -> controller?.seekTo(ms) }
         BluetoothBridge.start(this)
         model.loadCountries()
         setContent {
@@ -68,6 +78,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        BluetoothBridge.uiVisible = true
+        // A new monitor each time: it starts from the current state, not the one before the app went away.
+        network = NetworkMonitor(this, Handler(Looper.getMainLooper())) { model.onNetworkBack() }.also { it.start() }
+        model.onNetworkBack()
         lifecycleScope.launch {
             val token = SessionToken(this@MainActivity, ComponentName(this@MainActivity, RadioService::class.java))
             val c = MediaController.Builder(this@MainActivity, token)
@@ -84,7 +98,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Coming back to the app: show the list the driver left, and count the idle time from now.
+        model.bigPlayer = false
+        model.onUserTouch()
+    }
+
     override fun onStop() {
+        BluetoothBridge.uiVisible = false
+        network?.stop()
+        network = null
         controller?.release()
         controller = null
         super.onStop()
@@ -100,6 +124,8 @@ class MainActivity : ComponentActivity() {
             title = title,
             nowPlaying = song,
             artwork = station?.favicon ?: "",
+            // Cover art embedded in a local / USB song (ID3 / FLAC picture), when there is one.
+            artworkData = p.mediaMetadata.artworkData?.takeIf { station?.local == true },
             isPlaying = p.isPlaying,
             buffering = p.playbackState == Player.STATE_BUFFERING,
             shuffle = p.shuffleModeEnabled,
