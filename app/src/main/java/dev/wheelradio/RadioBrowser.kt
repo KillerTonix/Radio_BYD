@@ -51,8 +51,9 @@ object RadioBrowser {
     fun stationsByCountry(code: String): List<Station> =
         parseStations(get("/json/stations/bycountrycodeexact/$code?hidebroken=true&order=clickcount&reverse=true&limit=300"))
 
-    fun search(name: String): List<Station> =
-        parseStations(get("/json/stations/search?name=${URLEncoder.encode(name, "UTF-8")}&hidebroken=true&order=clickcount&reverse=true&limit=60"))
+    /** Stations whose name contains [name] as one piece, most listened first. See [StationSearch] for word matching. */
+    fun search(name: String, limit: Int = 100): List<Station> =
+        parseStations(get("/json/stations/search?name=${URLEncoder.encode(name, "UTF-8")}&hidebroken=true&order=clickcount&reverse=true&limit=$limit"))
 
     private fun parseStations(json: String): List<Station> {
         val arr = JSONArray(json)

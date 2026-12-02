@@ -1,6 +1,7 @@
 package dev.wheelradio
 
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import android.content.ComponentName
 import android.content.Context
 import android.os.Looper
@@ -107,8 +108,11 @@ class ServiceController : AutoCloseable {
 /** A string in the app's language (the emulator's, English, unless a test switched it). */
 fun appString(id: Int, vararg args: Any): String = appContext.getString(id, *args)
 
-/** The wheel-button log now lives in Settings: gear → "Show wheel button log". */
+/**
+ * The wheel-button log now lives in Settings: gear → "Show wheel button log". Since the Bluetooth-covers
+ * switch (0.5.4) the button is below the fold on 1920x1080, so scroll to it first, as a driver would.
+ */
 fun androidx.compose.ui.test.SemanticsNodeInteractionsProvider.openKeyLog() {
     onNode(androidx.compose.ui.test.hasContentDescription("Settings")).performClick()
-    onNode(androidx.compose.ui.test.hasText("Show wheel button log")).performClick()
+    onNode(androidx.compose.ui.test.hasText("Show wheel button log")).performScrollTo().performClick()
 }

@@ -2,6 +2,8 @@ package dev.wheelradio
 
 import android.content.ComponentName
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,6 +18,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
     private lateinit var model: AppModel
+    /** Reloads the country grid when the internet comes back after it failed (e.g. leaving a car park). */
+    private var network: NetworkMonitor? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,6 +79,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         BluetoothBridge.uiVisible = true
+        // A new monitor each time: it starts from the current state, not the one before the app went away.
+        network = NetworkMonitor(this, Handler(Looper.getMainLooper())) { model.onNetworkBack() }.also { it.start() }
+        model.onNetworkBack()
         lifecycleScope.launch {
             val token = SessionToken(this@MainActivity, ComponentName(this@MainActivity, RadioService::class.java))
             val c = MediaController.Builder(this@MainActivity, token)
@@ -100,6 +107,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         BluetoothBridge.uiVisible = false
+        network?.stop()
+        network = null
         controller?.release()
         controller = null
         super.onStop()

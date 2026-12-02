@@ -25,6 +25,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -51,11 +53,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -193,7 +197,7 @@ fun WheelRadioApp(
     onPrevious: () -> Unit,
 ) {
     AppEnvironment(model.settings) {
-        BackHandler(enabled = model.openCountry != null) { model.openCountry = null }
+        BackHandler(enabled = model.openCountry != null) { model.back() }
         // Every touch anywhere (seen first, never consumed) restarts the idle time before the big player.
         LaunchedEffect(model) {
             while (true) {
@@ -259,6 +263,7 @@ fun WheelRadioApp(
 
 @Composable
 private fun TopBar(model: AppModel) {
+    val focus = LocalFocusManager.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -268,6 +273,9 @@ private fun TopBar(model: AppModel) {
             onValueChange = model::updateQuery,
             modifier = Modifier.weight(1f).onFocusChanged { model.searchFocused = it.isFocused },
             singleLine = true,
+            // The keyboard's Search / Enter key hides the keyboard (it covers ~40 % of the screen) and shows the results.
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }, onDone = { focus.clearFocus() }),
             placeholder = { Text(stringResource(R.string.search_hint), fontSize = 18.sp) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {
@@ -294,8 +302,9 @@ private fun CountriesTab(model: AppModel) {
     val q = model.query.trim()
     val country = model.openCountry
     when {
+        // A search wins over the open country; clearing it (or Back) shows the country again.
+        model.searchActive -> SearchResults(model, q)
         country != null -> CountryStations(model, country)
-        q.length >= 2 -> SearchResults(model, q)
         model.countriesLoading && model.countries.isEmpty() -> Centered { CircularProgressIndicator() }
         model.countriesError != null && model.countries.isEmpty() -> Centered {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -306,7 +315,26 @@ private fun CountriesTab(model: AppModel) {
                 }
             }
         }
-        else -> CountryGrid(model, model.countries)
+        else -> Column(Modifier.fillMaxSize()) {
+            // No directory: the grid holds only the countries with the app's own stations (they play offline-ready).
+            if (model.countriesOffline) OfflineBanner(model)
+            CountryGrid(model, model.countries)
+        }
+    }
+}
+
+@Composable
+private fun OfflineBanner(model: AppModel) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp)).background(Surface1)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.countries_offline), color = TextDim, fontSize = 18.sp, modifier = Modifier.weight(1f))
+        if (model.countriesLoading) CircularProgressIndicator(Modifier.size(28.dp))
+        else TextButton(onClick = model::loadCountries) {
+            Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.try_again), fontSize = 18.sp)
+        }
     }
 }
 

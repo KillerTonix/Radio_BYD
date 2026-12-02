@@ -9,7 +9,10 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -30,6 +33,9 @@ data class NowPlaying(
     /** Why nothing is playing (retrying, no internet, station unavailable), from RadioService; "" when all is well. */
     val status: String = "",
 )
+
+/** Shorter queries only filter on-device lists; from this length the Radio tab searches the directory. */
+private const val MIN_SEARCH = 2
 
 /** Screen state. Lives as long as the activity; all network / disk work runs on Dispatchers.IO. */
 class AppModel(context: Context, private val scope: CoroutineScope) {
@@ -101,6 +107,9 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
     var countries by mutableStateOf<List<Country>>(emptyList())
     var countriesError by mutableStateOf<String?>(null)
     var countriesLoading by mutableStateOf(false)
+    /** The grid holds only the countries with the app's own stations, because the directory couldn't be reached. */
+    var countriesOffline by mutableStateOf(false)
+        private set
 
     var openCountry by mutableStateOf<Country?>(null)
     var countryStations by mutableStateOf<List<Station>>(emptyList())
@@ -147,10 +156,22 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
                     }
                 }
             }
-                .onSuccess { countries = it }
-                .onFailure { countriesError = "Couldn't load countries. Check the internet connection." }
+                .onSuccess { countries = it; countriesOffline = false }
+                .onFailure {
+                    countriesError = "Couldn't load countries. Check the internet connection."
+                    // No directory (no internet): still offer the countries the app has its own stations for.
+                    if (countries.isEmpty() || countriesOffline) {
+                        countries = withContext(Dispatchers.IO) { CuratedStations.countries(appContext, settings.homeCountry) }
+                        countriesOffline = countries.isNotEmpty()
+                    }
+                }
             countriesLoading = false
         }
+    }
+
+    /** The internet is back (or the app came to the front): load the full country grid if it failed before. */
+    fun onNetworkBack() {
+        if (countriesError != null) loadCountries()
     }
 
     fun showCountry(country: Country) {
@@ -186,10 +207,22 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
         return CuratedStations.merge(curated, directory.getOrDefault(emptyList()))
     }
 
+    /**
+     * A query long enough to search the directory. On the Radio tab its results show even over an open
+     * country; the country comes back when the query is cleared.
+     */
+    val searchActive: Boolean get() = query.trim().length >= MIN_SEARCH
+
+    /** Back on the Radio tab: first drop a search shown over the open country, then close the country. */
+    fun back() {
+        if (tab == AppTab.COUNTRIES && searchActive && openCountry != null) updateQuery("")
+        else openCountry = null
+    }
+
     fun updateQuery(q: String) {
         query = q
         searchJob?.cancel()
-        if (q.trim().length < 2) {
+        if (q.trim().length < MIN_SEARCH) {
             searchResults = emptyList()
             searching = false
             return
@@ -197,9 +230,14 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
         searching = true
         searchJob = scope.launch {
             delay(450) // wait until typing pauses
-            runCatching { withContext(Dispatchers.IO) { RadioBrowser.search(q.trim()) } }
-                .onSuccess { searchResults = it }
-                .onFailure { searchResults = emptyList() }
+            // The app's own stations and the favorites show at once (and offline); the directory adds to them.
+            val local = withContext(Dispatchers.IO) { CuratedStations.all(appContext) } + favoriteRadios
+            searchResults = StationSearch.rank(local, emptyList(), q)
+            val directory = StationSearch.directoryTerms(q)
+                .map { term -> async(Dispatchers.IO) { runCatching { RadioBrowser.search(term) }.getOrDefault(emptyList()) } }
+                .awaitAll().flatten().distinctBy { it.id }
+            ensureActive() // a newer query cancelled this one: don't overwrite its results
+            searchResults = StationSearch.rank(local, directory, q)
             searching = false
         }
     }

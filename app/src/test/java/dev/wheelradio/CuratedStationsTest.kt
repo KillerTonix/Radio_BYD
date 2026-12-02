@@ -93,4 +93,16 @@ class CuratedStationsTest {
         assertThat(CuratedStations.forCountry(context, "RU")).isEmpty()
         assertThat(CuratedStations.forCountry(context, "ZZ")).isEmpty()
     }
+
+    // ---- offline country grid (directory unreachable) ----
+
+    @Test fun offline_grid_offers_armenia_with_its_own_stations() {
+        val offline = CuratedStations.countries(context, home = "AM")
+        val armenia = offline.single { it.code == "AM" }
+        assertThat(armenia.name).isEqualTo("Armenia")
+        assertThat(armenia.stationCount).isEqualTo(CuratedStations.forCountry(context, "AM").size)
+        assertThat(armenia.stationCount).isAtLeast(40)
+        // Only countries with a curated list: nothing that would need the directory to open.
+        offline.forEach { assertThat(CuratedStations.forCountry(context, it.code)).isNotEmpty() }
+    }
 }

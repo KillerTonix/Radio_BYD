@@ -117,6 +117,7 @@ class SettingsUiTest {
         compose.onNodeWithText("Wheel button log").assertIsDisplayed()
         compose.onNodeWithText("Close").performClick()
         waitGone("Wheel button log")
-        compose.onNodeWithText("Language").assertIsDisplayed()
+        // Back on Settings, still scrolled down to the log button (Language is above the fold now).
+        compose.onNodeWithText("Show wheel button log").assertIsDisplayed()
     }
 }

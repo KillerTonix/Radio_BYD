@@ -16,6 +16,7 @@
     <string name="countries_error">Couldn\'t load countries. Check the internet connection.</string>
     <string name="stations_error">Couldn\'t load stations.</string>
     <string name="try_again">Try again</string>
+    <string name="countries_offline">No internet: showing the app\'s own stations.</string>
     <plurals name="station_count">
         <item quantity="one">%d Station</item>
         <item quantity="other">%d Stations</item>

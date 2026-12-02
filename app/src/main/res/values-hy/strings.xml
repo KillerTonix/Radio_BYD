@@ -11,6 +11,7 @@
     <string name="countries_error">Չհաջողվեց բեռնել երկրները։ Ստուգեք ինտերնետ կապը։</string>
     <string name="stations_error">Չհաջողվեց բեռնել կայանները։</string>
     <string name="try_again">Կրկին փորձել</string>
+    <string name="countries_offline">Ինտերնետ չկա․ ցուցադրվում են հավելվածի սեփական կայանները։</string>
     <plurals name="station_count">
         <item quantity="one">%d կայան</item>
         <item quantity="other">%d կայան</item>

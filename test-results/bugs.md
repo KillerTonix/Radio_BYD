@@ -5,6 +5,7 @@ Screenshots and dumps referenced below are in
 Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 
 ## [UI] Search query is ignored while a country station list is open
+- **Status: FIXED on branch `feature/settings` (2026-12-02; the tester confirmed the bug was still in the car build 0.5.4).** A query of 2+ characters now shows its search results even while a country is open (`AppModel.searchActive` is checked before `openCountry` in `CountriesTab`). The country stays open underneath: clearing the query, or Back (`AppModel.back()`), shows it again, and a second Back closes it. Test: `test/AppModelTest.search_shows_over_an_open_country_and_back_returns_to_the_country` (JVM; a cancelled scope keeps the directory search from running). Emulator: Armenia → type `jazz` → jazz results from the directory; Back hides the keyboard, Back returns to the Armenia list, Back returns to the country grid.
 - **Severity:** Medium
 - **Steps:**
   1. By countries tab → tap the Armenia tile.
@@ -23,6 +24,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `P05_search_islands.png/.xml` (portrait), `L49_search_islands.xml` (landscape OK); `Ui.kt` `SearchResults` `Row(...)`.
 
 ## [UI] Curated Armenian stations unreachable when the countries request fails
+- **Status: FIXED on branch `feature/settings` (2026-12-02).** When the directory can't be reached, the grid shows the countries that have their own station list (`CuratedStations.countries`, today Armenia with 44 stations), with a banner "No internet: showing the app's own stations." and Try again (`countries_offline`, EN/RU/HY). The country opens and plays from the curated list as before. `MainActivity` watches the network (`NetworkMonitor`, a new one per `onStart`) and reloads the full grid as soon as the internet is back, or when the app comes to the front. Test: `test/CuratedStationsTest.offline_grid_offers_armenia_with_its_own_stations`. Emulator: Wi-Fi + data off → Armenia tile `44 Stations` + banner → Armenia opens with all its stations → network on → full grid without the banner, nothing tapped.
 - **Severity:** Medium
 - **Steps:**
   1. `adb shell svc wifi disable; adb shell svc data disable`
@@ -39,6 +41,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L01_countries.xml` vs `L08_grid.xml`; `RadioBrowser.stationsByCountry` `limit=300`.
 
 ## [UI] Search IME action does nothing; the keyboard can only be dismissed with system Back
+- **Status: FIXED on branch `feature/settings` (2026-12-02).** The search field uses `ImeAction.Search`; the keyboard's Search / Enter key clears the focus, which hides the keyboard and leaves the results on screen. Clearing with × still keeps the keyboard open, on purpose, because the driver usually types again. Emulator: type `avto` → Enter → `mInputShown=true` becomes `false`, and `Ավտոռադիո` stays listed.
 - **Severity:** Low
 - **Steps:** tap search → type `jazz` → press Enter/Done on the IME.
 - **Expected:** the keyboard hides (ImeAction.Search/Done).
@@ -82,6 +85,8 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L31_hearted.xml` (filled heart, desc `Favorite`); `Ui.kt` `MiniPlayer`.
 
 ## [UI] Curated Armenian stations are not found by search
+- **Status: FIXED on branch `feature/settings` (2026-12-02), together with a word search.** The tester reported having to type a station's full name. Radio Browser's `name=` search only matches the whole query as one piece, so `plus europa`, `europaplus`, `autoradio` and `public radio armenia` found nothing. The new `StationSearch` asks the directory for the longest query word (and, for a long word, also its first 5 letters, in parallel). It also searches the app's own stations (every `stations_*.json`, `stations.json`) and the radio favorites on the device. It keeps a station when every query word appears, in any order, in its name or subtitle. Case, spaces, punctuation, accents and double letters don't matter, and Armenian and Cyrillic letters are compared as Latin ones. Own stations show at once (also offline) and get a small bonus. Tests: `test/StationSearchTest` (JVM; the directory is faked). Emulator: `plus europa` → Europa Plus stations; `avtoradio` → `Ավտոռադիո` first, then the Russian Avtoradio stations; `europaplus` → Europa Plus stations; `jazz armenia` → `Ռադիո Ջազ`.
+  - **Limit:** the directory is still asked in the user's own script, so `avtoradio` doesn't bring directory stations named only in Cyrillic (`Авторадио Латвия`). Type `авторадио` for those.
 - **Severity:** Low
 - **Steps:** By countries → type `Arm` (or a curated name such as `Ավտոռադիո`).
 - **Expected:** curated `am:*` stations appear in the results.
@@ -294,4 +299,18 @@ Positive path verified for the first time: a real `byte[]` `APP_REV_DATA` frame 
 7. **No cover for Bluetooth songs; Media Center shows one.** Android 10's AVRCP controller passes only text. In the car the metadata keys were `ALBUM,ARTIST,DURATION,GENRE,NUM_TRACKS,TITLE,TRACK_NUMBER`, and the key log said `cover: none`. Bluetooth cover art (AVRCP BIP) came with Android 11, and Media Center gets its covers through BYD's own stack, which apps can't reach. Borrowing the cover from Media Center's media session needs notification access, and the car has none.
    **Fix:** when there is no other cover, `CoverSearch` looks the song up on the iTunes Search API, then Deezer (no key needed). A result counts only if title and artist match, and one from the same album wins. A cover from the phone or Media Center still replaces the online one. Settings → Playback → "Find Bluetooth song covers online" (on by default) turns it off. The key log says `cover for "…" found online (iTunes|Deezer)` or `no cover online for …`. Tests: `CoverSearchTest` (recorded response shapes, no network) and `AppSettingsTest`.
    **Car photo, 2026-11-24:** Media Center shows the real cover for a Spotify song from a Pixel 7 Pro ("Perpetual Motion · LukHash", album *Better Than Reality*), so BYD's own Bluetooth stack does receive pictures. The iTunes lookup returns that same album cover. **Next step:** Bluetooth diagnostics now connect to Media Center's exported `com.byd.music.data.AudioDataService` (no permission). They log its interface, its methods, the fields of its data classes and callbacks (read from Media Center's own classes), and the protection level of the permission on `.main.MediaService`. On the emulator this was checked against a stand-in service. A car run shows whether Wheel Radio can take the cover straight from Media Center.
-- **Still to confirm in the car:** items 1–4 and 7. In particular, whether Media Center keeps the Bluetooth source when we come back after 3 s.
+- **Still to confirm in the car:** items 1–4 and 7. In particular, whether Media Center keeps the Bluetooth source when we come back after 3 s. **Update:** items 2, 3, 4, 5 and 7 were confirmed in the car on 2026-12-02. See the next entry.
+
+## [AUDIO] Car test 0.5.4 (BYD Yuan Plus, 2026-12-02): Bluetooth start, return and online covers work
+- **Severity:** n/a (verification of the 0.5.4 fixes above)
+- **Evidence:** car photos of the Bluetooth tab, the big player, the key log and Bluetooth diagnostics, 21:56–22:00. The phone plays over AVRCP (`com.android.bluetooth [playing] actions=0x244037`, metadata `ALBUM,ARTIST,DURATION,GENRE,NUM_TRACKS,TITLE,TRACK_NUMBER`).
+- **Confirmed:**
+  - **Item 2, Bluetooth tab starts Bluetooth:** opening the tab switches to the car's Bluetooth player, waits until Bluetooth plays, and comes back to Wheel Radio on its own. The tab then shows "From your phone · Bluetooth (AVRCP)" with the song and "Wheel buttons control Bluetooth music."
+  - **Item 3, Media Center timing:** Media Center keeps the Bluetooth source after the return. The phone keeps playing.
+  - **Item 7, online covers:** `21:58:53.694 [BT] song "Keep Talking" from com.android.bluetooth, cover: none, looking online` → `21:58:55.669 [BT] cover for "Keep Talking" found online (iTunes)`, about 2 s later. The correct album cover ("Still Got The Blues", Gary Moore) shows on the Bluetooth tab, the mini player (with the Bluetooth icon) and the big player.
+  - **Item 5, timeline:** the big player shows a progress bar (00:22 / 06:10) for the Bluetooth song.
+  - **Item 4, return from Media Center:** Wheel Radio comes back to the front after Media Center starts Bluetooth. The tester counts it as working.
+- **Not checked:** item 1 (the ADB command on the notification-access screen; the Settings button hidden on BYD). The restart-then-wheel-Next case (see "After an app restart, …" above) was also not checked.
+- **Media Center's `AudioDataService` (diagnostics result):** `com.byd.music.data.AudioDataService` binds without a permission (`connected, interface com.byd.mediacenter.api.IAudioDataService`). Its interface has 2 methods, `registerAudioDataListener(IAudioDataListener)` and `unregisterAudioDataListener(IAudioDataListener)`. `com.byd.mediacenter.api.IAudioDataListener` has 1 method, `onAudioDataChanged(byte[])`. `.main.MediaService` is guarded by `com.byd.mediacenter.STARTSERVER`, which is **signature** (BYD apps only). Media Center 1.0 also exports `.main.MediaActivity`, `.radio.view.RadioActivity`, `.music.view.BTMusicActivity` and the receiver `.MediaReceiver`.
+  **Next step:** register a listener and log what `onAudioDataChanged` delivers (size and first bytes) while a Bluetooth song plays. The `byte[]` might be audio samples (for a visualiser) rather than song data with a cover. The name doesn't say which.
+- **Key log noise (not a bug):** the bursts of `[Activity] KEYCODE_DEL DOWN/UP scan=0 src=0x101` at 21:58:19 and 21:58:33, about 50 ms apart, were the tester deleting text in the search box with the on-screen keyboard. The key log records every key the activity sees, keyboard keys included.

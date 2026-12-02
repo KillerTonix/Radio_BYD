@@ -11,6 +11,7 @@
     <string name="countries_error">Не удалось загрузить страны. Проверьте подключение к интернету.</string>
     <string name="stations_error">Не удалось загрузить станции.</string>
     <string name="try_again">Повторить</string>
+    <string name="countries_offline">Нет интернета: показаны встроенные станции.</string>
     <plurals name="station_count">
         <item quantity="one">%d станция</item>
         <item quantity="few">%d станции</item>

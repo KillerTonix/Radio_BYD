@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,5 +81,26 @@ class AppModelTest {
         m.onUserTouch()
         assertThat(m.bigPlayerDue(m.lastTouchAt + AppSettings.BIG_PLAYER_IDLE_MS - 1)).isFalse()
         assertThat(m.bigPlayerDue(m.lastTouchAt + AppSettings.BIG_PLAYER_IDLE_MS)).isTrue()
+    }
+
+    @Test fun search_shows_over_an_open_country_and_back_returns_to_the_country() {
+        // A cancelled scope: updateQuery's directory search never starts, so no network.
+        val m = AppModel(context, CoroutineScope(Job().apply { cancel() }))
+        val armenia = Country("AM", "Armenia", 44)
+        m.openCountry = armenia
+
+        m.updateQuery("j")
+        assertThat(m.searchActive).isFalse() // one letter: the country list stays
+
+        m.updateQuery("jazz")
+        assertThat(m.searchActive).isTrue() // the Radio tab shows search results, not the country
+        assertThat(m.openCountry).isEqualTo(armenia)
+
+        m.back() // first Back drops the search and shows Armenia again
+        assertThat(m.query).isEmpty()
+        assertThat(m.openCountry).isEqualTo(armenia)
+
+        m.back() // second Back closes the country
+        assertThat(m.openCountry).isNull()
     }
 }
