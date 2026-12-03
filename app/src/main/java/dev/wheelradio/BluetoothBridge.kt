@@ -687,6 +687,9 @@ object BluetoothBridge {
      * classes), plus the protection level of the permissions on the other services. That tells us whether, and
      * how, Wheel Radio can take the cover from there.
      */
+    /** A diagnostics run is still listening to Media Center's audio data (a second run doesn't start another). */
+    private var audioDataListening = false
+
     private fun probeDataServices(ctx: Context, pm: PackageManager, pkg: String) {
         val services = runCatching { pm.getPackageInfo(pkg, PackageManager.GET_SERVICES).services }.getOrNull()
             ?.filter { it.exported } ?: return
@@ -708,7 +711,15 @@ object BluetoothBridge {
                 override fun onServiceConnected(name: ComponentName, binder: android.os.IBinder?) {
                     runCatching { describeBinder(ctx, pkg, s.name, binder) }
                         .onFailure { KeyLog.add("Diag", "  ${s.name}: couldn't read: $it") }
-                    main.post { runCatching { ctx.unbindService(this) } }
+                    val unbind = { runCatching { ctx.unbindService(this) }; Unit }
+                    // Media Center's audio data: stay connected a while and log what it sends.
+                    val listening = binder != null && !audioDataListening &&
+                        runCatching { binder.interfaceDescriptor }.getOrNull() == MediaCenterAudioData.SERVICE &&
+                        runCatching {
+                            val loader = ctx.createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY).classLoader
+                            MediaCenterAudioData.listen(binder, loader, main) { audioDataListening = false; unbind() }
+                        }.onFailure { KeyLog.add("Diag", "  audio data: couldn't listen: $it") }.getOrDefault(false)
+                    if (listening) audioDataListening = true else main.post { unbind() }
                 }
                 override fun onServiceDisconnected(name: ComponentName) = Unit
             }

@@ -32,6 +32,10 @@
     <string name="shuffle_all">Խառը միացնել բոլորը (%d)</string>
     <string name="music_needs_access">Թույլատրեք հասանելիությունը, որպեսզի հավելվածը գտնի երաժշտությունը մեքենայում և USB կրիչներում։</string>
     <string name="music_empty">Աուդիո ֆայլեր չեն գտնվել։ Միացրեք USB կրիչ և սեղմեք «Կրկին որոնել»։</string>
+    <string name="choose_folder">Ընտրել պանակ</string>
+    <string name="music_folder">Պանակ՝ %s</string>
+    <string name="folder_picker_missing">Այս մեքենայում պանակ ընտրել հնարավոր չէ։ USB կրիչների համար սեղմեք «Կրկին որոնել»։</string>
+    <string name="country_top">%d ամենալսվածները</string>
 
     <string name="bt_from_phone">Ձեր հեռախոսից · %s</string>
     <string name="bt_previous_song">Նախորդ երգը</string>

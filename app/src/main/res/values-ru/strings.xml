@@ -34,6 +34,10 @@
     <string name="shuffle_all">Перемешать все (%d)</string>
     <string name="music_needs_access">Разрешите доступ, чтобы приложение нашло музыку в машине и на USB-флешках.</string>
     <string name="music_empty">Аудиофайлы не найдены. Вставьте USB-флешку и нажмите «Пересканировать».</string>
+    <string name="choose_folder">Выбрать папку</string>
+    <string name="music_folder">Папка: %s</string>
+    <string name="folder_picker_missing">В этой машине нет выбора папки. Для USB-флешек нажмите «Пересканировать».</string>
+    <string name="country_top">%d самых популярных</string>
 
     <string name="bt_from_phone">С телефона · %s</string>
     <string name="bt_previous_song">Предыдущая песня</string>

@@ -39,6 +39,10 @@
     <string name="shuffle_all">Shuffle all (%d)</string>
     <string name="music_needs_access">Allow access so the app can find music on the car and on USB sticks.</string>
     <string name="music_empty">No audio files found. Plug in a USB stick and tap Rescan.</string>
+    <string name="choose_folder">Choose folder</string>
+    <string name="music_folder">Folder: %s</string>
+    <string name="folder_picker_missing">This car has no folder picker. Use Rescan for USB sticks.</string>
+    <string name="country_top">The %d most listened</string>
 
     <!-- Bluetooth -->
     <string name="bt_from_phone">From your phone · %s</string>
