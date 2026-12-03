@@ -15,6 +15,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L30_search_while_country_open.png/.xml`; `Ui.kt` `CountriesTab` `when` order.
 
 ## [UI] Portrait: search country chips overflow and crush the last chip
+- **Status: FIXED on branch `feature/settings` (0.5.6, 2026-12-03).** The chip row scrolls sideways and each chip stays on one line. Emulator, portrait (`user_rotation 1`), `Islands`: five chips 21 px tall in one row. A swipe brings the sixth (British Virgin Islands) into view. The station list starts right below the chips.
 - **Severity:** Medium
 - **Steps:**
   1. Rotate to portrait (1080x1920).
@@ -34,6 +35,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L51_offline.png/.xml`; `AppModel.loadCountries` / `CountriesTab`.
 
 ## [UI] Country tile station count changes after opening the country
+- **Status: FIXED on branch `feature/settings` (0.5.6, 2026-12-03).** Opening a country no longer overwrites its tile, so the tile keeps the directory's total (plus the app's own stations). When the directory has more stations than the list holds (`RadioBrowser.COUNTRY_LIMIT` = 300), the list header says so, e.g. "Germany · The 288 most listened" (300 asked for, 12 with a repeated name dropped). A full list shows no number, because broken and same-name stations make it shorter than the tile's count. Test: `test/AppModelDirectoryTest.opening_a_country_keeps_its_tile_count_and_marks_a_capped_list`. Emulator: Germany 6666 before and after opening it; header "The 288 most listened".
 - **Severity:** Low
 - **Steps:** By countries → note `Russia 2494 Stations`, `Germany 5620 Stations`, `Armenia 56 Stations` → open each country → go back.
 - **Expected:** a consistent count.
@@ -49,6 +51,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L26_search_jazz.png`; `TopBar` TextField has no `keyboardOptions`/`keyboardActions`.
 
 ## [UI] No UI to choose a music folder: USB folder fallback is unreachable
+- **Status: FIXED on branch `feature/settings` (0.5.6, 2026-12-03).** Music has a "Choose folder" button (`OpenDocumentTree`). The app keeps read access (`takePersistableUriPermission`), shows "Folder: <name>" and scans the folder together with the media store. If the car has no document picker, the tab says "This car has no folder picker. Use Rescan for USB sticks." instead of crashing (EN/RU/HY). Emulator: a folder with `.nomedia` (not indexed) holding the QA tone → Choose folder → Allow → "QA Folder Tone · Folder · QAFolder" is listed and plays; after `am force-stop` and a restart it is still listed and resumes. With `com.android.documentsui` disabled, the message shows. **Still to check in the car:** whether DiLink ships the document picker, and whether a USB stick shows up in it.
 - **Severity:** Medium
 - **Steps:** open Local & USB. Look for a "choose folder" control.
 - **Expected:** a folder picker (`ActivityResultContracts.OpenDocumentTree`) so USB sticks that MediaStore does not index can be scanned. `LocalMusic.scanFolder` documents this as the fallback.
@@ -330,3 +333,13 @@ Positive path verified for the first time: a real `byte[]` `APP_REV_DATA` frame 
   - Notification access is still `MISSING`, so other apps' media sessions are hidden and covers come only from the online lookup. Everything works without it, so granting it stays optional. It could let step 2 start Bluetooth without showing Media Center, give covers offline, and let the app follow Kuwo or KuGou. Item 1 of 0.5.4 (the ADB command shown, the Settings button hidden) was not photographed.
   - Media Center `AudioDataService`: same result as 0.5.4 (binds without a permission; `IAudioDataListener.onAudioDataChanged(byte[])`; `.main.MediaService` needs the signature permission `STARTSERVER`). Registering a listener needs a code change first.
 - **Still not checked:** which key codes the wheel sends with the app in the background (CHANNEL_UP/DOWN vs. MEDIA_NEXT/PREVIOUS; see the CHANNEL_UP/DOWN entry above).
+
+## [AUDIO] RadioService stopped while Media Center was in front — fixed in 0.5.6
+- **Severity:** Low (seen in the 0.5.5 car log; no wrong behaviour reported)
+- **Evidence:** the 0.5.5 car log has `[Player] Bluetooth was the last source: not starting the radio` twice (21:12:13.821 and 21:12:23.253). The process kept running, but `RadioService` was destroyed and created again while Media Center was in front. A `MediaSessionService` that plays nothing lives only while a controller is bound, and `MainActivity` released its `MediaController` in `onStop`.
+- **Fix (`feature/settings`, 0.5.6):** `MainActivity` keeps the controller from `onCreate` to `onDestroy`, and connects again in `onStart` if the service went away (`onDisconnected`). The session and the BYD `APP_REV_DATA` receiver now stay up while another app is in front. Emulator: pause, Settings in front for 75 s, `dumpsys activity services` still shows the `RadioService` record created at launch. Back in the app it is the same record, and Play resumes. Instrumented suite: 62 tests, 0 failures, 1 skipped (the known CHANNEL_UP background limit).
+- **Still to check in the car:** the second "not starting the radio" line should be gone after Bluetooth starts through Media Center.
+
+## [AUDIO] Media Center `AudioDataService`: listener added to Bluetooth diagnostics (0.5.6)
+- **What:** Bluetooth diagnostics now register a listener on `com.byd.music.data.AudioDataService` for 30 s and log the first 6 `onAudioDataChanged(byte[])` calls (size, first 32 bytes in hex, readable text), then a total: `audio data: N calls, M bytes in 30 s`. The transaction codes are read from Media Center's own `IAudioDataService$Stub` / `IAudioDataListener$Stub` classes. Nothing acts on the data. Test: `test/MediaCenterAudioDataTest` (stand-in service; codes from fake stubs).
+- **To do in the car:** play a song from the phone over Bluetooth, open Settings → Show wheel button log → Bluetooth diagnostics, wait 30 s, and photograph the `audio data` lines. Readable title text, or a large picture-sized call, would mean the cover can come from Media Center. Many small calls of numbers would mean audio samples for a visualiser.

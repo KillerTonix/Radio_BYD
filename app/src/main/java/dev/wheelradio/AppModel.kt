@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,8 +38,16 @@ data class NowPlaying(
 /** Shorter queries only filter on-device lists; from this length the Radio tab searches the directory. */
 private const val MIN_SEARCH = 2
 
-/** Screen state. Lives as long as the activity; all network / disk work runs on Dispatchers.IO. */
-class AppModel(context: Context, private val scope: CoroutineScope) {
+/**
+ * Screen state. Lives as long as the activity; all network / disk work runs on [io].
+ * [directory] is the online station directory; tests pass a fake one (and a same-thread [io]).
+ */
+class AppModel(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val directory: StationDirectory = RadioBrowser,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
     private val appContext = context.applicationContext
     private val repo = StationRepository(appContext)
     val settings = AppSettings(appContext)
@@ -115,6 +124,9 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
     var countryStations by mutableStateOf<List<Station>>(emptyList())
     var countryLoading by mutableStateOf(false)
     var countryError by mutableStateOf<String?>(null)
+    /** The open country's list holds only its most listened stations (the directory has more). */
+    var countryCapped by mutableStateOf(false)
+        private set
 
     var searchResults by mutableStateOf<List<Station>>(emptyList())
     var searching by mutableStateOf(false)
@@ -149,8 +161,8 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
         countriesError = null
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) {
-                    RadioBrowser.countries(settings.homeCountry).map { c ->
+                withContext(io) {
+                    directory.countries(settings.homeCountry).map { c ->
                         val extra = CuratedStations.forCountry(appContext, c.code).size
                         if (extra > 0) c.copy(stationCount = c.stationCount + extra) else c
                     }
@@ -161,7 +173,7 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
                     countriesError = "Couldn't load countries. Check the internet connection."
                     // No directory (no internet): still offer the countries the app has its own stations for.
                     if (countries.isEmpty() || countriesOffline) {
-                        countries = withContext(Dispatchers.IO) { CuratedStations.countries(appContext, settings.homeCountry) }
+                        countries = withContext(io) { CuratedStations.countries(appContext, settings.homeCountry) }
                         countriesOffline = countries.isNotEmpty()
                     }
                 }
@@ -177,14 +189,18 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
     fun showCountry(country: Country) {
         openCountry = country
         countryStations = emptyList()
+        countryCapped = false
         countryError = null
         countryLoading = true
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { stationsFor(country.code) } }
+            // The tile keeps the directory's total: the list holds only the most listened stations (at most
+            // RadioBrowser.COUNTRY_LIMIT), and overwriting the tile with its size made the number jump.
+            runCatching { withContext(io) { stationsFor(country) } }
                 .onSuccess { list ->
-                    if (openCountry == country) countryStations = list
-                    // Show the real number once curated + directory stations are merged.
-                    countries = countries.map { if (it.code == country.code) it.copy(stationCount = list.size) else it }
+                    if (openCountry == country) {
+                        countryStations = list.stations
+                        countryCapped = list.capped
+                    }
                 }
                 .onFailure { countryError = "Couldn't load stations." }
             countryLoading = false
@@ -194,17 +210,23 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
     /** Play button on a country tile: start its most popular station, with the whole country as the queue. */
     fun playCountry(country: Country) {
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { stationsFor(country.code) } }
+            runCatching { withContext(io) { stationsFor(country).stations } }
                 .onSuccess { if (it.isNotEmpty()) playList(it, 0) }
         }
     }
 
+    private class CountryList(val stations: List<Station>, val capped: Boolean)
+
     /** Curated stations first, then the directory; curated alone still works when the directory is down. */
-    private fun stationsFor(code: String): List<Station> {
+    private fun stationsFor(country: Country): CountryList {
+        val code = country.code
         val curated = CuratedStations.forCountry(appContext, code)
-        val directory = runCatching { RadioBrowser.stationsByCountry(code) }
-        if (curated.isEmpty()) return directory.getOrThrow()
-        return CuratedStations.merge(curated, directory.getOrDefault(emptyList()))
+        val fromDirectory = runCatching { directory.stationsByCountry(code) }
+        // The tile's count is the directory's total plus the curated ones. The list's own size can't tell: the
+        // directory sends at most COUNTRY_LIMIT, and stations with the same name are dropped from those.
+        val capped = fromDirectory.isSuccess && country.stationCount - curated.size > RadioBrowser.COUNTRY_LIMIT
+        if (curated.isEmpty()) return CountryList(fromDirectory.getOrThrow(), capped)
+        return CountryList(CuratedStations.merge(curated, fromDirectory.getOrDefault(emptyList())), capped)
     }
 
     /**
@@ -231,13 +253,13 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
         searchJob = scope.launch {
             delay(450) // wait until typing pauses
             // The app's own stations and the favorites show at once (and offline); the directory adds to them.
-            val local = withContext(Dispatchers.IO) { CuratedStations.all(appContext) } + favoriteRadios
+            val local = withContext(io) { CuratedStations.all(appContext) } + favoriteRadios
             searchResults = StationSearch.rank(local, emptyList(), q)
-            val directory = StationSearch.directoryTerms(q)
-                .map { term -> async(Dispatchers.IO) { runCatching { RadioBrowser.search(term) }.getOrDefault(emptyList()) } }
+            val online = StationSearch.directoryTerms(q)
+                .map { term -> async(io) { runCatching { directory.search(term) }.getOrDefault(emptyList()) } }
                 .awaitAll().flatten().distinctBy { it.id }
             ensureActive() // a newer query cancelled this one: don't overwrite its results
-            searchResults = StationSearch.rank(local, directory, q)
+            searchResults = StationSearch.rank(local, online, q)
             searching = false
         }
     }
@@ -258,7 +280,7 @@ class AppModel(context: Context, private val scope: CoroutineScope) {
     fun scanLocal() {
         localScanning = true
         scope.launch {
-            val found = withContext(Dispatchers.IO) {
+            val found = withContext(io) {
                 val fromStore = runCatching { LocalMusic.scanMediaStore(appContext) }.getOrDefault(emptyList())
                 val fromFolder = repo.musicFolder?.let {
                     runCatching { LocalMusic.scanFolder(appContext, Uri.parse(it)) }.getOrDefault(emptyList())

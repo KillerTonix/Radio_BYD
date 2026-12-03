@@ -1,7 +1,9 @@
 package dev.wheelradio
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -12,6 +14,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -394,6 +397,12 @@ private fun CountryStations(model: AppModel, country: Country) {
                 "${country.flag}  ${country.displayName(uiLocale())}",
                 fontSize = 26.sp, fontWeight = FontWeight.Bold, color = TextMain,
             )
+            // The tile keeps the directory's total. When the list holds only part of it, say so; a full list has
+            // no number here, since broken and same-name stations make it shorter than the tile's count.
+            if (model.countryCapped && !model.countryLoading && model.countryStations.isNotEmpty()) {
+                Spacer(Modifier.width(16.dp))
+                Text(stringResource(R.string.country_top, model.countryStations.size), fontSize = 18.sp, color = TextDim)
+            }
         }
         when {
             model.countryLoading -> Centered { CircularProgressIndicator() }
@@ -411,11 +420,15 @@ private fun SearchResults(model: AppModel, q: String) {
         .take(6)
     Column(Modifier.fillMaxSize()) {
         if (countryHits.isNotEmpty()) {
-            Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Scrolls sideways when the chips don't fit (portrait): squeezed, the last chip became unreadable.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 countryHits.forEach { c ->
                     AssistChip(
                         onClick = { model.updateQuery(""); model.showCountry(c) },
-                        label = { Text("${c.flag} ${c.displayName(locale)}", fontSize = 18.sp) },
+                        label = { Text("${c.flag} ${c.displayName(locale)}", fontSize = 18.sp, maxLines = 1, softWrap = false) },
                     )
                 }
             }
@@ -495,6 +508,17 @@ private fun LocalTab(model: AppModel) {
         model.scanLocal()
     }
     LaunchedEffect(granted) { if (!model.localScanned && (granted || model.musicFolder != null)) model.scanLocal() }
+    // A USB stick the media scanner doesn't index: the driver picks its folder once, and the app keeps the access.
+    var pickerMissing by remember { mutableStateOf(false) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            model.setMusicFolder(uri)
+        }
+    }
+    val folderName = remember(model.musicFolder) {
+        model.musicFolder?.let { runCatching { androidx.documentfile.provider.DocumentFile.fromTreeUri(context, android.net.Uri.parse(it))?.name }.getOrNull() }
+    }
 
     val q = model.query.trim()
     val files = if (q.isEmpty()) model.localFiles
@@ -506,11 +530,22 @@ private fun LocalTab(model: AppModel) {
                 Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp))
                 Text(stringResource(if (granted) R.string.rescan else R.string.allow_music), fontSize = 17.sp)
             }
+            OutlinedButton(onClick = {
+                pickerMissing = try {
+                    folderPicker.launch(null); false
+                } catch (e: ActivityNotFoundException) {
+                    true // some head units ship without Android's document picker
+                }
+            }) {
+                Text(stringResource(R.string.choose_folder), fontSize = 17.sp)
+            }
             if (files.isNotEmpty()) Button(onClick = { model.playShuffled(files) }) {
                 Icon(PlayerIcons.Shuffle, null); Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.shuffle_all, files.size), fontSize = 17.sp)
             }
         }
+        if (pickerMissing) Text(stringResource(R.string.folder_picker_missing), color = TextDim, fontSize = 17.sp)
+        else if (folderName != null) Text(stringResource(R.string.music_folder, folderName), color = TextDim, fontSize = 17.sp)
         when {
             model.localScanning -> Centered { CircularProgressIndicator() }
             else -> StationList(

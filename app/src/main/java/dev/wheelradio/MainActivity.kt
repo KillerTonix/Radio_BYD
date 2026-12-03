@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
+    private var connecting = false
     private lateinit var model: AppModel
     /** Reloads the country grid when the internet comes back after it failed (e.g. leaving a car park). */
     private var network: NetworkMonitor? = null
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
         model.seekTo = { ms -> controller?.seekTo(ms) }
         BluetoothBridge.start(this)
         model.loadCountries()
+        connectToService()
         setContent {
             WheelRadioApp(
                 model = model,
@@ -82,14 +84,34 @@ class MainActivity : ComponentActivity() {
         // A new monitor each time: it starts from the current state, not the one before the app went away.
         network = NetworkMonitor(this, Handler(Looper.getMainLooper())) { model.onNetworkBack() }.also { it.start() }
         model.onNetworkBack()
+        // The service can still go away (killed by the system): connect again when the driver comes back.
+        if (controller == null) connectToService()
+    }
+
+    /**
+     * Connects to RadioService for the activity's whole life, not only while it is in front. A MediaSessionService
+     * that plays nothing lives only while a controller is bound to it, and the car test of 0.5.5 showed it stopping
+     * each time Media Center came to the front (to start Bluetooth): the session and the BYD wheel-key receiver
+     * went with it until the driver came back.
+     */
+    private fun connectToService() {
+        if (connecting) return
+        connecting = true
         lifecycleScope.launch {
             val token = SessionToken(this@MainActivity, ComponentName(this@MainActivity, RadioService::class.java))
-            val c = MediaController.Builder(this@MainActivity, token)
-                .setListener(object : MediaController.Listener {
-                    // RadioService's status line (retrying / no internet / unavailable) arrives as session extras.
-                    override fun onExtrasChanged(controller: MediaController, extras: Bundle) = refresh(controller)
-                })
-                .buildAsync().await()
+            val c = try {
+                MediaController.Builder(this@MainActivity, token)
+                    .setListener(object : MediaController.Listener {
+                        // RadioService's status line (retrying / no internet / unavailable) arrives as session extras.
+                        override fun onExtrasChanged(controller: MediaController, extras: Bundle) = refresh(controller)
+                        override fun onDisconnected(controller: MediaController) {
+                            if (this@MainActivity.controller === controller) this@MainActivity.controller = null
+                        }
+                    })
+                    .buildAsync().await()
+            } finally {
+                connecting = false
+            }
             controller = c
             c.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = refresh(player)
@@ -109,9 +131,13 @@ class MainActivity : ComponentActivity() {
         BluetoothBridge.uiVisible = false
         network?.stop()
         network = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
         controller?.release()
         controller = null
-        super.onStop()
+        super.onDestroy()
     }
 
     private fun refresh(p: Player) {
