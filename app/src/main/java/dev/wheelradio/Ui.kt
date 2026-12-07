@@ -2,6 +2,7 @@ package dev.wheelradio
 
 import android.Manifest
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -12,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -394,6 +397,12 @@ private fun CountryStations(model: AppModel, country: Country) {
                 "${country.flag}  ${country.displayName(uiLocale())}",
                 fontSize = 26.sp, fontWeight = FontWeight.Bold, color = TextMain,
             )
+            // The tile keeps the directory's total. When the list holds only part of it, say so; a full list has
+            // no number here, since broken and same-name stations make it shorter than the tile's count.
+            if (model.countryCapped && !model.countryLoading && model.countryStations.isNotEmpty()) {
+                Spacer(Modifier.width(16.dp))
+                Text(stringResource(R.string.country_top, model.countryStations.size), fontSize = 18.sp, color = TextDim)
+            }
         }
         when {
             model.countryLoading -> Centered { CircularProgressIndicator() }
@@ -411,11 +420,15 @@ private fun SearchResults(model: AppModel, q: String) {
         .take(6)
     Column(Modifier.fillMaxSize()) {
         if (countryHits.isNotEmpty()) {
-            Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Scrolls sideways when the chips don't fit (portrait): squeezed, the last chip became unreadable.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 countryHits.forEach { c ->
                     AssistChip(
                         onClick = { model.updateQuery(""); model.showCountry(c) },
-                        label = { Text("${c.flag} ${c.displayName(locale)}", fontSize = 18.sp) },
+                        label = { Text("${c.flag} ${c.displayName(locale)}", fontSize = 18.sp, maxLines = 1, softWrap = false) },
                     )
                 }
             }
@@ -495,6 +508,24 @@ private fun LocalTab(model: AppModel) {
         model.scanLocal()
     }
     LaunchedEffect(granted) { if (!model.localScanned && (granted || model.musicFolder != null)) model.scanLocal() }
+    // A USB stick the media scanner doesn't index: the driver picks its folder once. BYD DiLink refuses Android's
+    // document picker ("Multimedia system does not support this operation"), so the app lists the folders itself.
+    var browsing by remember { mutableStateOf(false) }
+    val folderName = remember(model.musicFolder) {
+        model.musicFolder?.let {
+            val uri = android.net.Uri.parse(it)
+            if (uri.scheme == "file") uri.lastPathSegment
+            else runCatching { androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
+        }
+    }
+    val storageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        granted = it
+        if (it) browsing = true
+    }
+    if (browsing) FolderBrowser(
+        onPick = { dir -> browsing = false; model.setMusicFolder(android.net.Uri.fromFile(dir)) },
+        onDismiss = { browsing = false },
+    )
 
     val q = model.query.trim()
     val files = if (q.isEmpty()) model.localFiles
@@ -506,10 +537,18 @@ private fun LocalTab(model: AppModel) {
                 Icon(Icons.Filled.Refresh, null); Spacer(Modifier.width(8.dp))
                 Text(stringResource(if (granted) R.string.rescan else R.string.allow_music), fontSize = 17.sp)
             }
+            OutlinedButton(onClick = { if (granted) browsing = true else storageLauncher.launch(permission) }) {
+                Text(stringResource(R.string.choose_folder), fontSize = 17.sp)
+            }
             if (files.isNotEmpty()) Button(onClick = { model.playShuffled(files) }) {
                 Icon(PlayerIcons.Shuffle, null); Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.shuffle_all, files.size), fontSize = 17.sp)
             }
+        }
+        if (folderName != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.music_folder, folderName), color = TextDim, fontSize = 17.sp)
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { model.forgetMusicFolder() }) { Text(stringResource(R.string.forget_folder), fontSize = 17.sp) }
         }
         when {
             model.localScanning -> Centered { CircularProgressIndicator() }
@@ -523,13 +562,98 @@ private fun LocalTab(model: AppModel) {
     }
 }
 
+/**
+ * The app's own folder browser: storage roots (the car's storage, USB sticks), then folders down from there.
+ * "Use this folder" saves it; the Music tab then also walks it on every scan.
+ */
+@Composable
+private fun FolderBrowser(onPick: (java.io.File) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var dir by remember { mutableStateOf<java.io.File?>(null) }
+    val roots = remember { LocalMusic.storageRoots(context) }
+    val root = dir?.let { d -> roots.filter { d.absolutePath.startsWith(it.dir.absolutePath) }.maxByOrNull { it.dir.absolutePath.length } }
+    // Folder contents load off the main thread: a big USB stick can take a moment.
+    val listing by produceState<Pair<List<java.io.File>, Int>?>(null, dir) {
+        value = null
+        val d = dir ?: return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { LocalMusic.subfolders(d) to LocalMusic.audioFilesIn(d) }
+    }
+    fun rootLabel(r: LocalMusic.StorageRoot) = r.label.ifBlank { context.getString(R.string.folder_device) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        // Wider than Android's default dialog, for the car's landscape screen.
+        modifier = Modifier.fillMaxWidth(0.6f).widthIn(min = 480.dp),
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        title = {
+            Column {
+                Text(stringResource(R.string.folder_browser_title), fontSize = 24.sp)
+                val d = dir
+                if (d != null && root != null) Text(
+                    rootLabel(root) + d.absolutePath.removePrefix(root.dir.absolutePath),
+                    fontSize = 15.sp, color = TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                listing?.second?.takeIf { d != null }?.let {
+                    Text(stringResource(R.string.folder_songs_here, it), fontSize = 15.sp, color = TextDim)
+                }
+            }
+        },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                val d = dir
+                if (d == null) {
+                    if (roots.isEmpty()) item { Text(stringResource(R.string.folder_no_storage), fontSize = 17.sp, color = TextDim) }
+                    items(roots) { r ->
+                        FolderRow(if (r.removable) "USB" else "▣", rootLabel(r)) { dir = r.dir }
+                    }
+                } else {
+                    item { FolderRow("↑", stringResource(R.string.folder_up)) { dir = if (d == root?.dir) null else d.parentFile } }
+                    val l = listing
+                    when {
+                        l == null -> item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+                        else -> {
+                            items(l.first) { f -> FolderRow("▸", f.name) { dir = f } }
+                            if (l.first.isEmpty()) item {
+                                Text(stringResource(R.string.folder_empty), fontSize = 16.sp, color = TextDim, modifier = Modifier.padding(12.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val d = dir
+            if (d != null) Button(onClick = { onPick(d) }) {
+                Text(stringResource(R.string.folder_use), fontSize = 17.sp)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), fontSize = 17.sp) } },
+    )
+}
+
+@Composable
+private fun FolderRow(mark: String, name: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(mark, fontSize = 16.sp, color = Accent, modifier = Modifier.width(48.dp))
+        Text(name, fontSize = 19.sp, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 // ---------- Bluetooth ----------
 
 @Composable
 private fun BluetoothTab(model: AppModel) {
     val bt = BluetoothBridge
+    val context = LocalContext.current
+    val notificationSettingsBlocked = remember { BluetoothBridge.notificationSettingsBlocked(context) }
     LaunchedEffect(Unit) { bt.refresh() }
-    when (bt.status) {
+    // BYD: notification access can't be given in the car, so "setup needed" would be a dead end. Offer the car's
+    // Bluetooth music instead, which is what makes the phone play.
+    val status = if (bt.status == BluetoothBridge.Status.NEEDS_ACCESS && notificationSettingsBlocked) BluetoothBridge.Status.NOT_FOUND
+    else bt.status
+    when (status) {
         BluetoothBridge.Status.CONNECTED -> Row(
             Modifier.fillMaxSize().padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -563,8 +687,9 @@ private fun BluetoothTab(model: AppModel) {
                     fontSize = 15.sp, color = TextDim,
                 )
                 if (bt.title.isBlank()) {
-                    if (bt.needsAccess) {
-                        // The car's Bluetooth music app may be playing, but its session is hidden without access.
+                    // The car's Bluetooth music app may be playing, but its session is hidden without access. On BYD
+                    // the settings page is blocked and AVRCP does the job without it, so no setup text there.
+                    if (bt.needsAccess && !notificationSettingsBlocked) {
                         Spacer(Modifier.height(12.dp))
                         NotificationAccessHelp(fontSize = 15, textColor = Warning)
                     }
@@ -600,23 +725,17 @@ private fun BluetoothTab(model: AppModel) {
 }
 
 /**
- * How to give notification access: the ADB command always, and the system settings page where the car allows
- * it. BYD DiLink refuses that page ("Multimedia system does not support this operation"), so no button there.
+ * How to give notification access: the system settings page, or the ADB command. Not shown on BYD DiLink, which
+ * refuses that page ("Multimedia system does not support this operation"); Bluetooth works there through AVRCP.
  */
 @Composable
 private fun NotificationAccessHelp(fontSize: Int, textColor: Color) {
     val context = LocalContext.current
-    val blocked = remember { BluetoothBridge.notificationSettingsBlocked(context) }
-    Text(
-        stringResource(if (blocked) R.string.bt_setup_text_adb else R.string.bt_setup_text),
-        fontSize = fontSize.sp, color = textColor,
-    )
+    Text(stringResource(R.string.bt_setup_text), fontSize = fontSize.sp, color = textColor)
     Spacer(Modifier.height(8.dp))
     Text(NOTIFICATION_ACCESS_ADB, fontFamily = FontFamily.Monospace, fontSize = 15.sp, color = LogText)
-    if (!blocked) {
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = { openNotificationAccess(context) }) { Text(stringResource(R.string.open_settings)) }
-    }
+    Spacer(Modifier.height(8.dp))
+    Button(onClick = { openNotificationAccess(context) }) { Text(stringResource(R.string.open_settings)) }
 }
 
 private const val NOTIFICATION_ACCESS_ADB =
@@ -643,7 +762,10 @@ private fun CarBluetoothAppButton(model: AppModel) {
         OutlinedButton(onClick = {
             model.pauseRadio()
             val apps = BluetoothBridge.findCarBluetoothApps(context)
-            if (apps.size == 1) BluetoothBridge.openCarApp(context, apps[0]) else choices = apps
+            // The car's own Bluetooth player (BYD Media Center) opens straight away; a list only on other cars.
+            val carPlayer = BluetoothBridge.carBluetoothPlayer(apps)
+            if (carPlayer != null) BluetoothBridge.openCarApp(context, carPlayer)
+            else if (apps.size == 1) BluetoothBridge.openCarApp(context, apps[0]) else choices = apps
         }) { Text(stringResource(R.string.bt_open_car_app), fontSize = 17.sp) }
         Text(stringResource(R.string.bt_open_car_app_hint), fontSize = 14.sp, color = TextDim)
         choices?.let { apps ->
@@ -1187,7 +1309,10 @@ private fun Centered(content: @Composable () -> Unit) {
  */
 @Composable
 private fun KeyLogDialog(onClose: () -> Unit) {
-    val log by KeyLog.entries.collectAsState()
+    val all by KeyLog.entries.collectAsState()
+    var filter by rememberSaveable { mutableStateOf(KeyLog.Filter.ALL) }
+    var covers by rememberSaveable { mutableStateOf(false) }
+    val log = remember(all, filter, covers) { all.filter { KeyLog.shows(it, filter, covers) } }
     BackHandler(onBack = onClose)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f))
@@ -1203,7 +1328,29 @@ private fun KeyLogDialog(onClose: () -> Unit) {
         ) {
             Text(stringResource(R.string.keylog_title), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextMain)
             Text(stringResource(R.string.keylog_hint), fontSize = 15.sp, color = TextDim)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(
+                    KeyLog.Filter.ALL to R.string.keylog_all,
+                    KeyLog.Filter.KEYS to R.string.keylog_keys,
+                    KeyLog.Filter.BLUETOOTH to R.string.tab_bluetooth,
+                ).forEach { (f, label) ->
+                    FilterChip(
+                        selected = filter == f, onClick = { filter = f },
+                        label = { Text(stringResource(label), fontSize = 16.sp) },
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                FilterChip(
+                    selected = covers, onClick = { covers = !covers },
+                    label = { Text(stringResource(R.string.keylog_covers), fontSize = 16.sp) },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(log) { line ->
                     Text(line, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = LogText)

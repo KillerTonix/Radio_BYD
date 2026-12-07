@@ -48,7 +48,8 @@ On start the service resumes the last station and auto-plays.
 - Unit tests are in `app/src/test/`; instrumented tests (Compose UI, `MediaController`, wheel-key routes) are in `app/src/androidTest/`.
 - **Hermetic only:** no test may depend on live Shoutcast/Icecast streams or the Radio Browser API.
   Instrumented playback uses `FakeStreamServer` (`MockWebServer` on 127.0.0.1 serving `androidTest/assets/qa_tone_440_90s.mp3`).
-  Radio Browser can't be stubbed without a production seam, so the country grid, country lists and search are not covered yet.
+  Radio Browser sits behind `StationDirectory`: `AppModel` takes a fake one (and a test dispatcher), so the country grid, country lists,
+  the offline grid and search are tested in `test/AppModelDirectoryTest` without the network.
 - `connectedCarDebugAndroidTest` **overwrites `radio.xml` and uninstalls the app** when it finishes. Run `installCarDebug` again afterwards.
 - Confirmed bugs are covered by tests that assert the *expected* behaviour and are marked `@Ignore("Known bug … – see test-results/bugs.md")`.
   When a bug is fixed, remove the `@Ignore` and confirm the test passes.

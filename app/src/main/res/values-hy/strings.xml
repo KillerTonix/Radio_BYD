@@ -32,6 +32,17 @@
     <string name="shuffle_all">Խառը միացնել բոլորը (%d)</string>
     <string name="music_needs_access">Թույլատրեք հասանելիությունը, որպեսզի հավելվածը գտնի երաժշտությունը մեքենայում և USB կրիչներում։</string>
     <string name="music_empty">Աուդիո ֆայլեր չեն գտնվել։ Միացրեք USB կրիչ և սեղմեք «Կրկին որոնել»։</string>
+    <string name="choose_folder">Ընտրել պանակ</string>
+    <string name="music_folder">Պանակ՝ %s</string>
+    <string name="forget_folder">Մոռանալ պանակը</string>
+    <string name="folder_browser_title">Ընտրեք երաժշտության պանակը</string>
+    <string name="folder_device">Մեքենայի հիշողություն</string>
+    <string name="folder_up">Վերև</string>
+    <string name="folder_empty">Ներսում պանակներ չկան։</string>
+    <string name="folder_no_storage">Կրիչ չի գտնվել։ Միացրեք USB կրիչը և նորից փորձեք։</string>
+    <string name="folder_use">Ընտրել այս պանակը</string>
+    <string name="folder_songs_here">Աուդիոֆայլեր այստեղ՝ %d</string>
+    <string name="country_top">%d ամենալսվածները</string>
 
     <string name="bt_from_phone">Ձեր հեռախոսից · %s</string>
     <string name="bt_previous_song">Նախորդ երգը</string>
@@ -43,7 +54,6 @@
     <string name="retry">Կրկնել</string>
     <string name="bt_setup_title">Անհրաժեշտ է մեկանգամյա կարգավորում</string>
     <string name="bt_setup_text">Bluetooth երաժշտությունը կառավարելու համար Wheel Radio-ին անհրաժեշտ է ծանուցումների հասանելիություն։ Միացրեք այն կարգավորումներում կամ մեկ անգամ գործարկեք ADB-ով՝</string>
-    <string name="bt_setup_text_adb">Bluetooth երաժշտությունը կառավարելու համար Wheel Radio-ին անհրաժեշտ է ծանուցումների հասանելիություն։ Մեքենան այդ կարգավորումների էջը չի բացում, ուստի մեկ անգամ գործարկեք ADB-ով՝</string>
     <string name="open_settings">Բացել կարգավորումները</string>
     <string name="bt_open_car_app">Բացել մեքենայի Bluetooth երաժշտությունը</string>
     <string name="bt_open_car_app_hint">Օգտագործեք, եթե հեռախոսը մեքենան չի առաջարկում երաժշտության համար։ Ապա վերադարձեք այստեղ։</string>
@@ -66,6 +76,9 @@
 
     <string name="keylog_title">Ղեկի կոճակների մատյան</string>
     <string name="keylog_hint">Սեղմեք ղեկի կոճակները․ յուրաքանչյուր սեղմում կերևա այստեղ։</string>
+    <string name="keylog_all">Բոլորը</string>
+    <string name="keylog_keys">Կոճակներ</string>
+    <string name="keylog_covers">Շապիկներ</string>
     <string name="close">Փակել</string>
 
     <string name="settings_language">Լեզու</string>
@@ -97,4 +110,5 @@
     <string name="open_keylog">Ցույց տալ ղեկի կոճակների մատյանը</string>
     <string name="bt_diagnostics">Bluetooth-ի ախտորոշում</string>
     <string name="settings_version">Տարբերակ %s</string>
+    <string name="widget_description">Կայան կամ երգ՝ «Նախորդ», «Միացնել / Դադար» և «Հաջորդ» կոճակներով</string>
 </resources>

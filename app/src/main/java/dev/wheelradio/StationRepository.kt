@@ -34,6 +34,23 @@ class StationRepository(private val context: Context) {
         get() = prefs.getString("last_tab", null)
         set(value) = prefs.edit().putString("last_tab", value).apply()
 
+    /**
+     * Where a local / USB song was when it was last saved, so it carries on from there after a restart.
+     * Radio streams are live and never resume.
+     */
+    fun savePosition(station: Station?, positionMs: Long) {
+        val edit = prefs.edit()
+        if (station?.local == true && positionMs > 0) edit.putString("position_id", station.id).putLong("position_ms", positionMs)
+        else edit.remove("position_id").remove("position_ms")
+        edit.apply()
+    }
+
+    /** The saved position of [station], or null when it has none (another song, a radio station, or 0:00). */
+    fun resumePosition(station: Station?): Long? {
+        if (station?.local != true || prefs.getString("position_id", null) != station.id) return null
+        return prefs.getLong("position_ms", 0).takeIf { it > 0 }
+    }
+
     var musicFolder: String?
         get() = prefs.getString("music_folder", null)
         set(value) = prefs.edit().putString("music_folder", value).apply()

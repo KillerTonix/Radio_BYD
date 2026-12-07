@@ -93,4 +93,20 @@ class StationRepositoryTest {
         assertThat(repo.favorites.single().favicon).isEqualTo("https://radio.armblog.net/hanrayin.png")
         assertThat(repo.lastIndex).isEqualTo(6)
     }
+
+    /** A local / USB song carries on after a restart where it stopped; a radio station never does. */
+    @Test fun a_local_song_resumes_where_it_was_and_a_station_starts_live() {
+        val song = Station("local:file:///storage/1234-5678/a.mp3", "A", "file:///storage/1234-5678/a.mp3", local = true)
+        val other = Station("local:file:///storage/1234-5678/b.mp3", "B", "file:///storage/1234-5678/b.mp3", local = true)
+        val radio = Station("qa:radio", "QA Radio", "http://127.0.0.1/qa.mp3")
+        StationRepository(context).savePosition(song, 83_000)
+        val again = StationRepository(context)
+        assertThat(again.resumePosition(song)).isEqualTo(83_000)
+        assertThat(again.resumePosition(other)).isNull() // another song starts at 0:00
+        again.savePosition(radio, 50_000)
+        assertThat(again.resumePosition(radio)).isNull()
+        assertThat(again.resumePosition(song)).isNull() // the station replaced the saved song
+        again.savePosition(song, 0)
+        assertThat(again.resumePosition(song)).isNull()
+    }
 }

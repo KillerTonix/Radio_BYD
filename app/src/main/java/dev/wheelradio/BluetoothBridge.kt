@@ -46,8 +46,14 @@ object BluetoothBridge {
         private set
     var artist by mutableStateOf("")
         private set
-    var art by mutableStateOf<Bitmap?>(null)
-        private set
+    private var artState by mutableStateOf<Bitmap?>(null)
+    var art: Bitmap?
+        get() = artState
+        private set(value) {
+            if (artState === value) return
+            artState = value
+            changed()
+        }
     var isPlaying by mutableStateOf(false)
         private set
     /** Song length in ms, 0 when the source doesn't say. */
@@ -76,6 +82,7 @@ object BluetoothBridge {
             activeState = value
             if (!value) cancelActivation()
             appContext?.let { prefs(it).edit().putBoolean(KEY_ACTIVE, value).apply() }
+            changed()
         }
 
     /** Bluetooth is the source the app shows and controls (it may have no song yet). */
@@ -275,6 +282,7 @@ object BluetoothBridge {
         durationMs = 0
         canSeek = false
         lastState = null
+        changed()
     }
 
     private fun updateMeta(m: MediaMetadataCompat?) {
@@ -307,6 +315,17 @@ object BluetoothBridge {
                 else -> "none"
             }
         )
+        changed()
+    }
+
+    /**
+     * Song, cover, play state or source changed: update what shows Bluetooth outside the app, the home-screen
+     * widget and the Bluetooth media session (see [BluetoothMediaSession]). Both skip updates that change nothing.
+     */
+    private fun changed() {
+        val ctx = appContext ?: return
+        PlayerWidget.refresh(ctx)
+        BluetoothMediaSession.update(ctx)
     }
 
     /** The cover link last loaded, so the same picture isn't fetched again on every metadata update. */
@@ -409,6 +428,7 @@ object BluetoothBridge {
         isPlaying = s?.state == PlaybackStateCompat.STATE_PLAYING || s?.state == PlaybackStateCompat.STATE_BUFFERING
         canSeek = supportsSeek(s?.actions ?: 0)
         if (isPlaying) active = true
+        changed()
     }
 
     internal fun supportsSeek(actions: Long): Boolean = (actions and PlaybackStateCompat.ACTION_SEEK_TO) != 0L
@@ -463,13 +483,18 @@ object BluetoothBridge {
      * BYD DiLink answers the system's notification-access page with "Multimedia system does not support this
      * operation" (Yuan Plus car test, 0.5.3), so there the app offers only the ADB command.
      */
-    fun notificationSettingsBlocked(ctx: Context): Boolean =
+    fun notificationSettingsBlocked(ctx: Context): Boolean = isBydCar(ctx)
+
+    /** A BYD DiLink head unit: BYD Media Center is installed. */
+    fun isBydCar(ctx: Context): Boolean =
         runCatching { ctx.packageManager.getPackageInfo(BYD_MEDIA_CENTER, 0) }.isSuccess
 
     // ---------- Making Bluetooth the car's audio source ----------
 
     private const val AUTO_START_DELAY_MS = 2_500L
     private const val STEP_WAIT_MS = 3_000L
+    /** How long AVRCP "play" gets on a BYD before Media Center is opened (step 4); see [avrcpWaitMs]. */
+    internal const val BYD_AVRCP_WAIT_MS = 1_000L
     /** Media Center stays in front at least this long, so it has time to claim the Bluetooth source… */
     internal const val CAR_APP_MIN_WAIT_MS = 3_000L
     /** …and at most this long. Must stay well under Android 10's 10 s window for coming back (see [CarPlayerLauncher]). */
@@ -497,13 +522,15 @@ object BluetoothBridge {
      * Every step is logged, so one drive shows which one BYD honours.
      */
     fun activate() {
-        appContext ?: return
+        val ctx = appContext ?: return
         cancelActivation()
         active = true
         if (isPlaying) return
         KeyLog.add("BT", "making Bluetooth play…")
         val steps = listOf(
-            Step("play via AVRCP") { avrcpController?.transportControls?.play() != null },
+            Step("play via AVRCP", waitMs = avrcpWaitMs(isBydCar(ctx), uiVisible)) {
+                avrcpController?.transportControls?.play() != null
+            },
             Step("play on the car player's media session") {
                 val session = sessionControllers.firstOrNull { isCarPlayer(it.packageName) } ?: return@Step false
                 KeyLog.add("BT", "  -> ${session.packageName}")
@@ -515,6 +542,15 @@ object BluetoothBridge {
         )
         runStep(steps, 0)
     }
+
+    /**
+     * Car test 0.5.6 (Yuan Plus): AVRCP "play" did nothing in its 3 s, steps 2 and 3 weren't available, and only
+     * opening Media Center made the phone play, 11 s after Play. On a BYD with our screen in front step 4 can
+     * run, so AVRCP gets 1 s: a phone that answers does so well within it. Otherwise AVRCP is the only step that
+     * can work, and it keeps its 3 s.
+     */
+    internal fun avrcpWaitMs(bydCar: Boolean, uiVisible: Boolean): Long =
+        if (bydCar && uiVisible) BYD_AVRCP_WAIT_MS else STEP_WAIT_MS
 
     private fun runStep(steps: List<Step>, index: Int) {
         activation = null
@@ -597,7 +633,7 @@ object BluetoothBridge {
         val ctx = appContext ?: return false
         if (!uiVisible) return false // never pull the car's player over another app the driver is using
         // Only the car's Bluetooth player (Media Center / Bluetooth Music), never an online music app like Kuwo.
-        val app = findCarBluetoothApps(ctx).firstOrNull { carAppScore(it) == 0 } ?: return false
+        val app = carBluetoothPlayer(findCarBluetoothApps(ctx)) ?: return false
         KeyLog.add("BT", "  -> opening ${app.label} (${app.packageName})")
         // Through our own short-lived activity: that is what lets Android 10 bring Wheel Radio back afterwards.
         ctx.startActivity(
@@ -687,6 +723,9 @@ object BluetoothBridge {
      * classes), plus the protection level of the permissions on the other services. That tells us whether, and
      * how, Wheel Radio can take the cover from there.
      */
+    /** A diagnostics run is still listening to Media Center's audio data (a second run doesn't start another). */
+    private var audioDataListening = false
+
     private fun probeDataServices(ctx: Context, pm: PackageManager, pkg: String) {
         val services = runCatching { pm.getPackageInfo(pkg, PackageManager.GET_SERVICES).services }.getOrNull()
             ?.filter { it.exported } ?: return
@@ -708,7 +747,15 @@ object BluetoothBridge {
                 override fun onServiceConnected(name: ComponentName, binder: android.os.IBinder?) {
                     runCatching { describeBinder(ctx, pkg, s.name, binder) }
                         .onFailure { KeyLog.add("Diag", "  ${s.name}: couldn't read: $it") }
-                    main.post { runCatching { ctx.unbindService(this) } }
+                    val unbind = { runCatching { ctx.unbindService(this) }; Unit }
+                    // Media Center's audio data: stay connected a while and log what it sends.
+                    val listening = binder != null && !audioDataListening &&
+                        runCatching { binder.interfaceDescriptor }.getOrNull() == MediaCenterAudioData.SERVICE &&
+                        runCatching {
+                            val loader = ctx.createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY).classLoader
+                            MediaCenterAudioData.listen(binder, loader, main) { audioDataListening = false; unbind() }
+                        }.onFailure { KeyLog.add("Diag", "  audio data: couldn't listen: $it") }.getOrDefault(false)
+                    if (listening) audioDataListening = true else main.post { unbind() }
                 }
                 override fun onServiceDisconnected(name: ComponentName) = Unit
             }
@@ -802,9 +849,23 @@ object BluetoothBridge {
             .map { CarApp(it.loadLabel(pm).toString(), it.activityInfo.packageName, it.activityInfo.name) }
             .filter { it.packageName != ctx.packageName }
             .distinctBy { it.packageName to it.className }
-        val hits = all.filter { carAppScore(it) < 9 }.sortedBy { carAppScore(it) }
+        val hits = all.filter { carAppScore(it) < 9 }.sortedWith(compareBy({ carAppScore(it) }, { if (isBydBluetoothMusic(it)) 0 else 1 }))
         KeyLog.add("BT", "car apps: " + hits.joinToString { "${it.label} (${it.packageName}/${it.className})" }.ifEmpty { "none found" })
         return hits
+    }
+
+    /**
+     * The app that makes the car play the phone: BYD Media Center (com.byd.mediacenter), its Bluetooth Music screen
+     * first. Car test 0.5.6: Media Center holds Media Center, Radio and Bluetooth Music, and the driver wants Media
+     * Center for Bluetooth every time, never a list and never Kuwo / KuGou. Null on cars without such an app.
+     */
+    fun carBluetoothPlayer(apps: List<CarApp>): CarApp? =
+        apps.filter { carAppScore(it) == 0 }.minByOrNull { if (isBydBluetoothMusic(it)) 0 else 1 }
+
+    /** Media Center's own Bluetooth Music screen (com.byd.mediacenter.music.view.BTMusicActivity on the Yuan Plus). */
+    internal fun isBydBluetoothMusic(a: CarApp): Boolean {
+        val s = "${a.label} ${a.className.orEmpty()}".lowercase()
+        return a.packageName == BYD_MEDIA_CENTER && ("bluetooth" in s || "btmusic" in s || "蓝牙" in s)
     }
 
     /** Lower is better; 9 = not a music app. */
@@ -815,7 +876,11 @@ object BluetoothBridge {
         val bydMediaCenter = "mediacenter" in s || "media center" in s
         val music = "music" in s || "音乐" in s || "media" in s || "audio" in s || "player" in s
         val call = "call" in s || "phone" in s || "dial" in s || "contact" in s || "电话" in s
+        // Media Center's FM / AM screen (.radio.view.RadioActivity) would switch the car to the tuner, not Bluetooth.
+        val tuner = !bluetooth && (a.label.trim().equals("Radio", true) || ".radio." in a.className.orEmpty().lowercase() ||
+            "收音机" in s)
         return when {
+            tuner -> 9
             bluetooth && music || bydMediaCenter -> 0
             call -> 9
             bluetooth -> 1

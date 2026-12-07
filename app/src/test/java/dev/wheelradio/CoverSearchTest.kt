@@ -59,4 +59,18 @@ class CoverSearchTest {
         // No artist from the phone: no lookup at all (a title alone matches too many songs).
         assertThat(CoverSearch.find("", "Bohemian Rhapsody", "")).isNull()
     }
+
+    /**
+     * Car test 0.5.6: "Babe I'm Gonna Leave You - 1990 Remaster" found no cover. An iTunes search with the
+     * "- 1990 Remaster" in it returns other Led Zeppelin songs; with the plain title the song comes first.
+     */
+    @Test fun searches_with_the_plain_title_first_then_the_full_one() {
+        assertThat(CoverSearch.queryTitles("Babe I'm Gonna Leave You - 1990 Remaster"))
+            .containsExactly("Babe I'm Gonna Leave You", "Babe I'm Gonna Leave You - 1990 Remaster").inOrder()
+        assertThat(CoverSearch.queryTitles("Black (Live) [2011 Remaster]")).containsExactly("Black", "Black (Live) [2011 Remaster]").inOrder()
+        // Nothing to strip: one search only.
+        assertThat(CoverSearch.queryTitles("Wicked Game")).containsExactly("Wicked Game")
+        // All extras: the full title is still searched.
+        assertThat(CoverSearch.queryTitles("(Intro)")).containsExactly("(Intro)")
+    }
 }
