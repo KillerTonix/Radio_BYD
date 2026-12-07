@@ -105,7 +105,9 @@ class AppModelTest {
     }
 
     @Test fun forgetting_the_music_folder_clears_it() {
-        val m = model()
+        // Both calls rescan the library: run that on this thread. On Dispatchers.IO the scan outlived the test and
+        // touched AppOpsManager after Robolectric's reset, which failed every later test on CI.
+        val m = AppModel(context, CoroutineScope(Dispatchers.Unconfined), io = Dispatchers.Unconfined)
         m.setMusicFolder(android.net.Uri.parse("file:///storage/1234-5678/Music"))
         assertThat(StationRepository(context).musicFolder).isEqualTo("file:///storage/1234-5678/Music")
         m.forgetMusicFolder()
