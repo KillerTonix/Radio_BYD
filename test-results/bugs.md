@@ -4,6 +4,59 @@ Screenshots and dumps referenced below are in
 `QA scratch folder ui/ (local only, not committed)`.
 Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 
+## [UI] No online cover for "Song - 1990 Remaster" style titles
+- **Status: FIXED on branch `feature/settings` (0.5.7, 2026-12-07).** The lookup searches with the title without its extras first, then with the full title (`CoverSearch.queryTitles`); results are still matched against the full title as before. iTunes check: "Led Zeppelin Babe I'm Gonna Leave You - 1990 Remaster" returns other Led Zeppelin songs, "Led Zeppelin Babe I'm Gonna Leave You" returns the song first. Test: `test/CoverSearchTest.searches_with_the_plain_title_first_then_the_full_one`.
+- **Severity:** Low
+- **Steps:** car build 0.5.6 → play "Babe I'm Gonna Leave You - 1990 Remaster" (Led Zeppelin) from the phone over Bluetooth.
+- **Expected:** the song's cover.
+- **Actual:** `[BT] no cover online for "Babe I'm Gonna Leave You - 1990 Remaster" by Led Zeppelin`.
+- **Evidence:** car photo 2026-12-07 (wheel button log, 20:51:44).
+
+## [UI] Wheel button log: key presses lost among cover and diagnostics lines
+- **Status: FIXED on branch `feature/settings` (0.5.7, 2026-12-07).** The log has All / Keys / Bluetooth filters and a Covers switch, off by default, that hides the online cover lookups (`KeyLog.shows`). Keys shows each route's press plus what it did (`[BT] wheel …`, `[Player] seekTo…`). Test: `test/KeyLogTest`. Emulator: media Next → Keys shows `[Activity]` DOWN / UP and `[Player] seekToNext`.
+- **Severity:** Low
+- **Evidence:** car photos 2026-12-07 (wheel button log, about half of it cover lines).
+
+## [UI] Home-screen media strip shows the paused radio while Bluetooth plays
+- **Status: FIX WAITING FOR A CAR TEST on branch `feature/settings` (0.5.7, 2026-12-07).** While Bluetooth is the source, `BluetoothMediaSession` publishes a second Wheel Radio media session with the phone's song, cover and play state; its buttons and the media keys it gets go to `BluetoothBridge`. It is released when the radio or a local song plays again. Unit tests: `test/BluetoothMediaSessionTest`. The emulator has no Bluetooth player, so only the "no extra session while Bluetooth isn't the source" case was checked there. Whether BYD's strip picks this session needs the car (the key log shows "home-screen media: showing Bluetooth").
+- **Severity:** Low
+- **Steps:** car build 0.5.6 → play the phone over Bluetooth from Wheel Radio → Home.
+- **Expected:** the strip shows the phone's song with ⏸.
+- **Actual:** it shows "Wheel Radio" with the radio's last song ("…кинофильма «Цирк»") and ▶. The phone was the source (last key-log entry 20:52, "Black" over Bluetooth), so the radio's session really was paused.
+- **Evidence:** car photo 2026-12-07 20:54 (BYD home screen).
+
+## [UI] Picking a folder the media scanner indexed lists its songs twice
+- **Status: FIXED on branch `feature/settings` (0.5.7, 2026-12-07).** Folder songs whose file the media scanner also indexed (same path, from `MediaStore.Audio.Media.DATA`) are dropped from the folder list and kept the scanner's way, with their tags (`LocalMusic.merge`). Test: `test/LocalMusicFolderTest.a_song_in_both_the_folder_and_the_media_scanner_is_listed_once`. Emulator: indexed `Music/QA_Folder/Sub/qa_tone.mp3` → Use this folder → 4 songs, `qa_tone` once (5 before).
+- **Severity:** Low
+- **Steps:** Music → Choose folder → pick a folder on internal storage → look at the list.
+- **Expected:** each song once.
+- **Actual:** each song twice: "Folder · Sub" (file://) and "Device" (content://), because the list was only deduplicated by id.
+- **Evidence:** emulator, 2026-12-07.
+
+## [UI] Choose folder: the car refuses Android's folder picker
+- **Status: FIXED on branch `feature/settings` (2026-12-07).** Choose folder now opens the app's own folder browser (car storage and every readable USB volume → folders → "Use this folder"). The folder is saved as a `file://` URI and walked on every scan (`LocalMusic.storageRoots` / `subfolders` / `scanDirectory`); `requestLegacyExternalStorage` lets Android 10 read it. Tests: `test/LocalMusicFolderTest`. Emulator: Car storage → Music → QA_Folder → Use this folder → "Folder: QA_Folder", its song from `Sub/` listed as "Folder · Sub" and played (`state=3`).
+- **Severity:** Medium
+- **Steps:** car build 0.5.6 → Music → Choose folder.
+- **Expected:** a folder picker.
+- **Actual:** BYD shows "Multimedia system does not support this operation." No exception reaches the app, so the old "no folder picker" note never appeared.
+- **Evidence:** car photo 2026-12-07 (Music tab, Choose folder dialog).
+
+## [UI] Bluetooth tab asks for notification access the car can't give
+- **Status: FIXED on branch `feature/settings` (2026-12-07).** On cars with BYD Media Center the ADB / notification-access text is no longer shown, and "setup needed" falls back to the "No Bluetooth music found" screen with the car's Bluetooth music button. The car log shows Bluetooth works without the access: AVRCP connected, title / Next / Previous worked, and step 4 (open Media Center and come back) started playback.
+- **Severity:** Low
+- **Steps:** car build 0.5.6 → Bluetooth tab with nothing playing.
+- **Expected:** no setup step the driver can't do in the car.
+- **Actual:** an orange text asks for `adb shell cmd notification allow_listener …`; the car doesn't open the settings page.
+- **Evidence:** car photos 2026-12-07 (Bluetooth tab, wheel button log "notification access MISSING" while AVRCP plays).
+
+## [UI] "Open the car's Bluetooth music" shows a list that includes the FM radio
+- **Status: FIXED on branch `feature/settings` (2026-12-07).** The button, and step 4 of starting Bluetooth, always open Media Center's Bluetooth Music (`com.byd.mediacenter.music.view.BTMusicActivity`), else Media Center itself, with no list. Media Center's Radio screen (`.radio.view.RadioActivity`) is never offered. Test: `test/CarBluetoothAppTest.bluetooth_always_opens_byd_media_center_bluetooth_music`.
+- **Severity:** Low
+- **Steps:** car build 0.5.6 → Bluetooth → Open the car's Bluetooth music.
+- **Expected:** Media Center opens on Bluetooth.
+- **Actual:** a list: Media Center, Radio, Bluetooth Music (all `com.byd.mediacenter`), Kuwo, KuGou Music.
+- **Evidence:** car photo 2026-12-07 (Bluetooth tab with the app list).
+
 ## [UI] Search query is ignored while a country station list is open
 - **Status: FIXED on branch `feature/settings` (2026-12-02; the tester confirmed the bug was still in the car build 0.5.4).** A query of 2+ characters now shows its search results even while a country is open (`AppModel.searchActive` is checked before `openCountry` in `CountriesTab`). The country stays open underneath: clearing the query, or Back (`AppModel.back()`), shows it again, and a second Back closes it. Test: `test/AppModelTest.search_shows_over_an_open_country_and_back_returns_to_the_country` (JVM; a cancelled scope keeps the directory search from running). Emulator: Armenia → type `jazz` → jazz results from the directory; Back hides the keyboard, Back returns to the Armenia list, Back returns to the country grid.
 - **Severity:** Medium

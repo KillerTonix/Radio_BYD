@@ -103,4 +103,13 @@ class AppModelTest {
         m.back() // second Back closes the country
         assertThat(m.openCountry).isNull()
     }
+
+    @Test fun forgetting_the_music_folder_clears_it() {
+        val m = model()
+        m.setMusicFolder(android.net.Uri.parse("file:///storage/1234-5678/Music"))
+        assertThat(StationRepository(context).musicFolder).isEqualTo("file:///storage/1234-5678/Music")
+        m.forgetMusicFolder()
+        assertThat(m.musicFolder).isNull()
+        assertThat(StationRepository(context).musicFolder).isNull()
+    }
 }

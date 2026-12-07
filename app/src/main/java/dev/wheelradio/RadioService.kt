@@ -32,11 +32,13 @@ class RadioService : MediaSessionService() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var network: NetworkMonitor
     private lateinit var recovery: StreamRecovery
+    private lateinit var repo: StationRepository
+    private var exoPlayer: ExoPlayer? = null
 
     @OptIn(UnstableApi::class) // setBitmapLoader, CacheBitmapLoader, DataSourceBitmapLoader
     override fun onCreate() {
         super.onCreate()
-        val repo = StationRepository(this)
+        repo = StationRepository(this)
         val queue = repo.queue
 
         val exo = ExoPlayer.Builder(this)
@@ -49,14 +51,15 @@ class RadioService : MediaSessionService() {
             )
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        exoPlayer = exo
         exo.repeatMode = Player.REPEAT_MODE_ALL
         // Shuffle is only for local / USB songs, never for radio.
         exo.shuffleModeEnabled = repo.shuffle && queue.all { it.local }
-        exo.setMediaItems(
-            queue.map { it.toMediaItem() },
-            repo.lastIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)),
-            C.TIME_UNSET
-        )
+        val startIndex = repo.lastIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+        // A local / USB song carries on where it was; a station always starts live.
+        val resumeAt = repo.resumePosition(queue.getOrNull(startIndex))
+        if (resumeAt != null) KeyLog.add("Player", "resuming \"${queue[startIndex].name}\" at ${formatPosition(resumeAt)}")
+        exo.setMediaItems(queue.map { it.toMediaItem() }, startIndex, resumeAt ?: C.TIME_UNSET)
         // Retries, skips, the no-audio watchdog and the offline wait (see StreamRecovery). Its status line
         // travels to the UI in the session extras.
         recovery = StreamRecovery(
@@ -74,12 +77,16 @@ class RadioService : MediaSessionService() {
         exo.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 repo.lastIndex = exo.currentMediaItemIndex
+                savePosition()
             }
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 repo.shuffle = shuffleModeEnabled
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) BluetoothBridge.active = false // our player is the source again
+                savePosition()
+                handler.removeCallbacks(positionSaver)
+                if (isPlaying) handler.postDelayed(positionSaver, POSITION_SAVE_MS)
             }
         })
         // Resume the last station when the app starts, like a car radio, unless the user turned that off. Without
@@ -161,8 +168,63 @@ class RadioService : MediaSessionService() {
             })
             .build()
 
-        bydReceiver = BydWheelKeyReceiver { if (!BluetoothBridge.handle(it)) player.perform(it) }
+        val wheelAction: (WheelAction) -> Unit = { if (!BluetoothBridge.handle(it)) player.perform(it) }
+        bydReceiver = BydWheelKeyReceiver(wheelAction)
         bydReceiver.register(this)
+        wheel = wheelAction
+
+        // The home-screen widget shows the station / song and whether it plays.
+        exo.addListener(object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED,
+                        Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                    )
+                ) updateWidget(p)
+            }
+        })
+        updateWidget(exo)
+    }
+
+    /** The car may cut the power at any moment, so a playing local song's position is saved every few seconds. */
+    private val positionSaver = object : Runnable {
+        override fun run() {
+            savePosition()
+            if (exoPlayer?.isPlaying == true) handler.postDelayed(this, POSITION_SAVE_MS)
+        }
+    }
+
+    private fun savePosition() {
+        val p = exoPlayer ?: return
+        val station = p.currentMediaItem?.let { Station.fromMediaItem(it) }
+        repo.savePosition(station, if (station?.local == true) p.currentPosition else 0)
+    }
+
+    private fun updateWidget(p: Player) {
+        val station = p.currentMediaItem?.let { Station.fromMediaItem(it) }
+        val title = station?.name.orEmpty()
+        val song = p.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() && it != title }
+            ?: station?.subtitle?.takeIf { station.local }.orEmpty()
+        // Play shows as Pause from the press on, while the station is still connecting.
+        PlayerWidget.radio = PlayerWidget.RadioNow(title, song, p.playWhenReady && p.playbackState != Player.STATE_IDLE)
+        PlayerWidget.refresh(this)
+    }
+
+    companion object {
+        private const val POSITION_SAVE_MS = 5_000L
+
+        /** "1:23" or "1:02:03", for the key log. */
+        internal fun formatPosition(ms: Long): String {
+            val total = ms / 1000
+            val h = total / 3600
+            val m = total % 3600 / 60
+            val sec = total % 60
+            return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+        }
+
+        /** The wheel-key route (Bluetooth first, else the player), for the widget's buttons. Null while stopped. */
+        @Volatile var wheel: ((WheelAction) -> Unit)? = null
+            private set
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -171,6 +233,11 @@ class RadioService : MediaSessionService() {
     override fun onTaskRemoved(rootIntent: Intent?) = Unit
 
     override fun onDestroy() {
+        savePosition()
+        exoPlayer = null
+        wheel = null
+        PlayerWidget.radio = PlayerWidget.RadioNow()
+        PlayerWidget.refresh(this)
         handler.removeCallbacksAndMessages(null)
         recovery.release()
         network.stop()

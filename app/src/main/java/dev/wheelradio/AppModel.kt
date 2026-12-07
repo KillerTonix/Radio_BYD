@@ -281,11 +281,12 @@ class AppModel(
         localScanning = true
         scope.launch {
             val found = withContext(io) {
-                val fromStore = runCatching { LocalMusic.scanMediaStore(appContext) }.getOrDefault(emptyList())
+                val storePaths = HashSet<String>()
+                val fromStore = runCatching { LocalMusic.scanMediaStore(appContext, storePaths) }.getOrDefault(emptyList())
                 val fromFolder = repo.musicFolder?.let {
                     runCatching { LocalMusic.scanFolder(appContext, Uri.parse(it)) }.getOrDefault(emptyList())
                 } ?: emptyList()
-                (fromFolder + fromStore).distinctBy { it.id }
+                LocalMusic.merge(fromFolder, fromStore, storePaths)
             }
             localFiles = found
             localScanning = false
@@ -295,6 +296,17 @@ class AppModel(
 
     fun setMusicFolder(uri: Uri) {
         repo.musicFolder = uri.toString()
+        scanLocal()
+    }
+
+    /** Stops walking the chosen folder; songs the media scanner found stay listed. */
+    fun forgetMusicFolder() {
+        val old = repo.musicFolder?.let(Uri::parse) ?: return
+        // A folder from Android's picker (older versions, other cars) holds a lasting read grant: give it back.
+        if (old.scheme == "content") runCatching {
+            appContext.contentResolver.releasePersistableUriPermission(old, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        repo.musicFolder = null
         scanLocal()
     }
 
