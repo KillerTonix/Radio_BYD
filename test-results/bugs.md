@@ -5,7 +5,7 @@ Screenshots and dumps referenced below are in
 Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 
 ## [AUDIO] Aurora Media host answers HTTP 403: four curated Armenian stations are silent
-- **Status: OPEN (found 2026-12-15 while testing the 0.5.8 release build).** The station list was not edited (guardrail). It may be geo-blocking of the test PC's network, so it needs a check from Armenia or from the car before any URL changes.
+- **Status: SKIPPED BY THE OWNER (2026-12-15).** The four stations stay in `stations_am.json` unchanged: the host may only block networks outside Armenia, so they may still play in the car. If they don't, the player retries and moves on by itself. Found 2026-12-15 while testing the 0.5.8 release build.
 - **Severity:** Medium (content). The player retries 3 times, then skips to the next station, so each one costs the driver about 26 s of silence.
 - **Steps:** release build 0.5.8 on the emulator → Radio → Armenia → Ավտոռադիո.
 - **Expected:** the station plays.
