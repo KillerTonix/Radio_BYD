@@ -1,9 +1,12 @@
 # Wheel Radio
 
-Internet radio, your own music and your phone's Bluetooth music in one app for the **BYD Yuan Plus / Atto 3**
-head unit (DiLink, Android 10), controlled from the steering wheel.
+Internet radio, your own music and your phone's Bluetooth music in one app, controlled from the steering wheel.
 
-![Now playing: the big player shown after a few seconds without touching the screen](docs/screenshots/now-playing.jpg)
+> **Made for BYD cars.** Wheel Radio is built and tested for BYD head units with DiLink (Android 10), such as the
+> **BYD Yuan Plus / Atto 3**. It handles BYD's steering wheel keys, BYD Media Center for Bluetooth and the 1920×1080
+> landscape screen. It also runs on other Android 10+ head units and phones, but BYD cars are the preferred platform.
+
+![Now playing SWR3 (Germany): the big player shown after a few seconds without touching the screen](docs/screenshots/now-playing.jpg)
 
 Current version: **0.5.8** (versionCode 15). Download `wheel-radio-car-0.5.8.apk` from [Releases](https://github.com/KillerTonix/Radio_BYD/releases/latest).
 
@@ -12,13 +15,13 @@ Current version: **0.5.8** (versionCode 15). Download `wheel-radio-car-0.5.8.apk
 | | |
 |---|---|
 | ![Radio: countries](docs/screenshots/radio.jpg) | ![A country's stations](docs/screenshots/country.jpg) |
-| **Radio:** every country from Radio Browser, your home country first. ▶ plays its most popular station. | **A country:** its stations, with hand-picked ones first (here Armenia). The mini player stays at the bottom. |
+| **Radio:** every country from Radio Browser, your home country first. ▶ plays its most popular station. | **A country:** its most listened stations (here Germany), with hand-picked ones first where there are any. The mini player stays at the bottom. |
 | ![Search](docs/screenshots/search.jpg) | ![Favorites](docs/screenshots/favorites.jpg) |
 | **Search:** stations worldwide, countries and your songs, by any words in any order. | **Favorites:** stations and songs in separate lists, so Next never jumps between them. |
 | ![Music](docs/screenshots/music.jpg) | ![Settings](docs/screenshots/settings.jpg) |
 | **Music:** songs on the car and on USB sticks, plus a folder you choose. | **Settings:** language, screen size, theme, playback and home country. |
-| ![Light theme in Armenian](docs/screenshots/light-armenian.jpg) | ![Portrait](docs/screenshots/portrait.jpg) |
-| **Light theme, Armenian.** The app speaks English, Russian and Armenian. | **Portrait,** for head units with a rotating screen. |
+| ![Light theme](docs/screenshots/light.jpg) | ![Portrait](docs/screenshots/portrait.jpg) |
+| **Light theme,** or automatic with the car's night mode. The app speaks English, Russian and Armenian. | **Portrait,** for head units with a rotating screen. |
 
 Screenshots are from the `BYD_DiLink_API29` emulator (1920×1080, 160 dpi). The Music tab shows the emulator's test songs.
 
