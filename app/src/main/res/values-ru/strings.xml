@@ -34,6 +34,17 @@
     <string name="shuffle_all">Перемешать все (%d)</string>
     <string name="music_needs_access">Разрешите доступ, чтобы приложение нашло музыку в машине и на USB-флешках.</string>
     <string name="music_empty">Аудиофайлы не найдены. Вставьте USB-флешку и нажмите «Пересканировать».</string>
+    <string name="choose_folder">Выбрать папку</string>
+    <string name="music_folder">Папка: %s</string>
+    <string name="forget_folder">Забыть папку</string>
+    <string name="folder_browser_title">Выберите папку с музыкой</string>
+    <string name="folder_device">Память машины</string>
+    <string name="folder_up">Вверх</string>
+    <string name="folder_empty">Вложенных папок нет.</string>
+    <string name="folder_no_storage">Накопители не найдены. Вставьте USB-флешку и попробуйте снова.</string>
+    <string name="folder_use">Выбрать эту папку</string>
+    <string name="folder_songs_here">Аудиофайлов здесь: %d</string>
+    <string name="country_top">%d самых популярных</string>
 
     <string name="bt_from_phone">С телефона · %s</string>
     <string name="bt_previous_song">Предыдущая песня</string>
@@ -45,7 +56,6 @@
     <string name="retry">Повторить</string>
     <string name="bt_setup_title">Нужна разовая настройка</string>
     <string name="bt_setup_text">Чтобы управлять музыкой по Bluetooth, Wheel Radio нужен доступ к уведомлениям. Включите его в настройках или выполните один раз через ADB:</string>
-    <string name="bt_setup_text_adb">Чтобы управлять музыкой по Bluetooth, Wheel Radio нужен доступ к уведомлениям. Машина не открывает эту страницу настроек, поэтому выполните один раз через ADB:</string>
     <string name="open_settings">Открыть настройки</string>
     <string name="bt_open_car_app">Открыть Bluetooth-музыку машины</string>
     <string name="bt_open_car_app_hint">Используйте, если телефон не предлагает машину для музыки. Затем вернитесь сюда.</string>
@@ -68,6 +78,9 @@
 
     <string name="keylog_title">Журнал кнопок руля</string>
     <string name="keylog_hint">Нажимайте кнопки на руле – каждое нажатие появится здесь.</string>
+    <string name="keylog_all">Все</string>
+    <string name="keylog_keys">Кнопки</string>
+    <string name="keylog_covers">Обложки</string>
     <string name="close">Закрыть</string>
 
     <string name="settings_language">Язык</string>
@@ -99,4 +112,5 @@
     <string name="open_keylog">Показать журнал кнопок руля</string>
     <string name="bt_diagnostics">Диагностика Bluetooth</string>
     <string name="settings_version">Версия %s</string>
+    <string name="widget_description">Станция или песня с кнопками «Назад», «Пуск / Пауза» и «Вперёд»</string>
 </resources>

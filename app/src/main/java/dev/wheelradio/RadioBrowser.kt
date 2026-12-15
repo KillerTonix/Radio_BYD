@@ -7,10 +7,26 @@ import java.net.URLEncoder
 import java.util.Locale
 
 /**
+ * Where the Radio tab gets countries and stations from. [RadioBrowser] in the app; tests pass a fake, so the
+ * country grid, a country's list and search can be tested without the network.
+ * Every call blocks: call from a background thread.
+ */
+interface StationDirectory {
+    /** Every country with stations, sorted for the grid with [home] first (see [RadioBrowser.sortCountries]). */
+    fun countries(home: String): List<Country>
+
+    /** A country's most listened stations. */
+    fun stationsByCountry(code: String): List<Station>
+
+    /** Stations whose name contains [name] as one piece. See [StationSearch] for word matching. */
+    fun search(name: String): List<Station>
+}
+
+/**
  * Free, open station directory: https://www.radio-browser.info (no API key).
  * Call from a background thread.
  */
-object RadioBrowser {
+object RadioBrowser : StationDirectory {
     private val servers = listOf(
         "https://de1.api.radio-browser.info",
         "https://fi1.api.radio-browser.info",
@@ -31,7 +47,10 @@ object RadioBrowser {
         )
     }
 
-    fun countries(home: String = pinned.first()): List<Country> {
+    /** How many stations a country's list holds at most (the most listened ones). */
+    const val COUNTRY_LIMIT = 300
+
+    override fun countries(home: String): List<Country> {
         val arr = JSONArray(get("/json/countries"))
         val byCode = HashMap<String, Int>()
         for (i in 0 until arr.length()) {
@@ -48,11 +67,13 @@ object RadioBrowser {
         return sortCountries(all, home)
     }
 
-    fun stationsByCountry(code: String): List<Station> =
-        parseStations(get("/json/stations/bycountrycodeexact/$code?hidebroken=true&order=clickcount&reverse=true&limit=300"))
+    override fun stationsByCountry(code: String): List<Station> =
+        parseStations(get("/json/stations/bycountrycodeexact/$code?hidebroken=true&order=clickcount&reverse=true&limit=$COUNTRY_LIMIT"))
+
+    override fun search(name: String): List<Station> = search(name, 100)
 
     /** Stations whose name contains [name] as one piece, most listened first. See [StationSearch] for word matching. */
-    fun search(name: String, limit: Int = 100): List<Station> =
+    fun search(name: String, limit: Int): List<Station> =
         parseStations(get("/json/stations/search?name=${URLEncoder.encode(name, "UTF-8")}&hidebroken=true&order=clickcount&reverse=true&limit=$limit"))
 
     private fun parseStations(json: String): List<Station> {

@@ -39,6 +39,17 @@
     <string name="shuffle_all">Shuffle all (%d)</string>
     <string name="music_needs_access">Allow access so the app can find music on the car and on USB sticks.</string>
     <string name="music_empty">No audio files found. Plug in a USB stick and tap Rescan.</string>
+    <string name="choose_folder">Choose folder</string>
+    <string name="music_folder">Folder: %s</string>
+    <string name="forget_folder">Forget folder</string>
+    <string name="folder_browser_title">Choose a music folder</string>
+    <string name="folder_device">Car storage</string>
+    <string name="folder_up">Up</string>
+    <string name="folder_empty">No folders inside.</string>
+    <string name="folder_no_storage">No storage found. Plug in the USB stick and try again.</string>
+    <string name="folder_use">Use this folder</string>
+    <string name="folder_songs_here">Audio files here: %d</string>
+    <string name="country_top">The %d most listened</string>
 
     <!-- Bluetooth -->
     <string name="bt_from_phone">From your phone · %s</string>
@@ -51,7 +62,6 @@
     <string name="retry">Retry</string>
     <string name="bt_setup_title">One-time setup needed</string>
     <string name="bt_setup_text">To control Bluetooth music, Wheel Radio needs notification access. Turn it on in settings, or run this once over ADB:</string>
-    <string name="bt_setup_text_adb">To control Bluetooth music, Wheel Radio needs notification access. The car doesn\'t open that settings page, so run this once over ADB:</string>
     <string name="open_settings">Open settings</string>
     <string name="bt_open_car_app">Open the car\'s Bluetooth music</string>
     <string name="bt_open_car_app_hint">Use this if your phone doesn\'t offer the car for music. Then come back here.</string>
@@ -77,6 +87,9 @@
     <!-- Wheel button log -->
     <string name="keylog_title">Wheel button log</string>
     <string name="keylog_hint">Press the wheel buttons; each press shows up here.</string>
+    <string name="keylog_all">All</string>
+    <string name="keylog_keys">Keys</string>
+    <string name="keylog_covers">Covers</string>
     <string name="close">Close</string>
 
     <!-- Settings -->
@@ -109,4 +122,5 @@
     <string name="open_keylog">Show wheel button log</string>
     <string name="bt_diagnostics">Bluetooth diagnostics</string>
     <string name="settings_version">Version %s</string>
+    <string name="widget_description">Station or song with Previous, Play / Pause and Next</string>
 </resources>

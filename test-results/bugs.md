@@ -4,6 +4,75 @@ Screenshots and dumps referenced below are in
 `QA scratch folder ui/ (local only, not committed)`.
 Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 
+## [AUDIO] Aurora Media host answers HTTP 403: four curated Armenian stations are silent
+- **Status: SKIPPED BY THE OWNER (2026-12-15).** The four stations stay in `stations_am.json` unchanged: the host may only block networks outside Armenia, so they may still play in the car. If they don't, the player retries and moves on by itself. Found 2026-12-15 while testing the 0.5.8 release build.
+- **Severity:** Medium (content). The player retries 3 times, then skips to the next station, so each one costs the driver about 26 s of silence.
+- **Steps:** release build 0.5.8 on the emulator → Radio → Armenia → Ավտոռադիո.
+- **Expected:** the station plays.
+- **Actual:** "Can't reach the station – retrying (1/3)…", then the auto-skip to the next station. The key log says `[Player] error: ERROR_CODE_IO_BAD_HTTP_STATUS HTTP 403 on "Ավտոռադիո"`. From the dev PC, every mount on `de.auroramedia.am` returns `403 text/html` (also with a browser User-Agent), not only Ավտոռադիո: `am:01` Ավտոռադիո `/autoradio`, `am:09` Ռադիո Ավրորա `/aurora.mp3`, `am:16` Ռադիո Ջազ `/jazz.mp3`, `am:29` Ռադիո Kiss FM `/kissfm.mp3`. On 2026-11-24 the same mounts answered 206 `audio/mpeg`.
+- **Evidence:** emulator logcat 2026-12-15 23:33; `curl -r 0-2000 https://de.auroramedia.am/<mount>` → 403 for all four.
+
+## [UI] Bluetooth tab opened right after picking a station: the radio takes over again
+- **Status: FIXED in 0.5.8 and CONFIRMED IN THE CAR (owner's car test 2026-12-15: "everything works"; no photo or log).** If the phone still reads "playing" when the tab opens, `BluetoothBridge.onTabOpened` now pauses the radio, makes Bluetooth the source and sends the phone "play", which cancels the pause that is on its way. The key log says `Bluetooth tab opened: Bluetooth plays, the radio stops`. Test: `test/BluetoothTabTest.opening_the_tab_while_the_phone_still_reads_playing_stops_the_radio`; on the old code it fails with "expected to be true" (the radio wasn't paused). The emulator has no Bluetooth player, so the car has to confirm it.
+- **Severity:** Low
+- **Steps:** car build 0.5.7 → the phone plays over Bluetooth → pick a radio station → open the Bluetooth tab within about a second.
+- **Expected:** the radio stops and the phone plays.
+- **Actual (from the log):** picking the station sends the phone "pause" and makes the radio the source (`09:54:26.660 home-screen media: back to the player`). The tab opened while the phone still read "playing" (`09:54:27.042 showing Bluetooth`), so `onTabOpened` only marked Bluetooth as the source and didn't stop the radio. The station kept starting, and when it played it took the source back (`09:54:28.773 back to the player`). The tab had to be opened again (`09:54:30.611 Bluetooth tab opened: switching to Bluetooth`), and that start took 9 s because the phone had paused by then. This reading comes from the code: only `onTabOpened` makes Bluetooth the source without writing a log line, and only a playing station gives it back.
+- **Evidence:** car photo 2026-12-13 (wheel button log, Bluetooth filter, 09:54:26–09:54:30).
+
+## [UI] No online cover for "Song - 1990 Remaster" style titles
+- **Status: FIXED on branch `feature/settings` (0.5.7, 2026-12-07).** The lookup searches with the title without its extras first, then with the full title (`CoverSearch.queryTitles`); results are still matched against the full title as before. iTunes check: "Led Zeppelin Babe I'm Gonna Leave You - 1990 Remaster" returns other Led Zeppelin songs, "Led Zeppelin Babe I'm Gonna Leave You" returns the song first. Test: `test/CoverSearchTest.searches_with_the_plain_title_first_then_the_full_one`.
+- **Severity:** Low
+- **Steps:** car build 0.5.6 → play "Babe I'm Gonna Leave You - 1990 Remaster" (Led Zeppelin) from the phone over Bluetooth.
+- **Expected:** the song's cover.
+- **Actual:** `[BT] no cover online for "Babe I'm Gonna Leave You - 1990 Remaster" by Led Zeppelin`.
+- **Evidence:** car photo 2026-12-07 (wheel button log, 20:51:44).
+
+## [UI] Wheel button log: key presses lost among cover and diagnostics lines
+- **Status: FIXED on branch `feature/settings` (0.5.7, 2026-12-07).** The log has All / Keys / Bluetooth filters and a Covers switch, off by default, that hides the online cover lookups (`KeyLog.shows`). Keys shows each route's press plus what it did (`[BT] wheel …`, `[Player] seekTo…`). Test: `test/KeyLogTest`. Emulator: media Next → Keys shows `[Activity]` DOWN / UP and `[Player] seekToNext`.
+- **Severity:** Low
+- **Evidence:** car photos 2026-12-07 (wheel button log, about half of it cover lines).
+
+## [UI] Home-screen media strip shows the paused radio while Bluetooth plays
+- **Status: CONFIRMED IN THE CAR (0.5.7, 2026-12-13), see "Car test 0.5.7" below.** The strip shows the phone's song while Bluetooth plays. It is labelled "Music", not "Wheel Radio", so it may be following Media Center's session rather than ours. While Bluetooth is the source, `BluetoothMediaSession` publishes a second Wheel Radio media session with the phone's song, cover and play state; its buttons and the media keys it gets go to `BluetoothBridge`. It is released when the radio or a local song plays again. Unit tests: `test/BluetoothMediaSessionTest`. The emulator has no Bluetooth player, so only the "no extra session while Bluetooth isn't the source" case was checked there. Whether BYD's strip picks this session needs the car (the key log shows "home-screen media: showing Bluetooth").
+- **Severity:** Low
+- **Steps:** car build 0.5.6 → play the phone over Bluetooth from Wheel Radio → Home.
+- **Expected:** the strip shows the phone's song with ⏸.
+- **Actual:** it shows "Wheel Radio" with the radio's last song ("…кинофильма «Цирк»") and ▶. The phone was the source (last key-log entry 20:52, "Black" over Bluetooth), so the radio's session really was paused.
+- **Evidence:** car photo 2026-12-07 20:54 (BYD home screen).
+
+## [UI] Picking a folder the media scanner indexed lists its songs twice
+- **Status: FIXED on branch `feature/settings` (0.5.7, 2026-12-07).** Folder songs whose file the media scanner also indexed (same path, from `MediaStore.Audio.Media.DATA`) are dropped from the folder list and kept the scanner's way, with their tags (`LocalMusic.merge`). Test: `test/LocalMusicFolderTest.a_song_in_both_the_folder_and_the_media_scanner_is_listed_once`. Emulator: indexed `Music/QA_Folder/Sub/qa_tone.mp3` → Use this folder → 4 songs, `qa_tone` once (5 before).
+- **Severity:** Low
+- **Steps:** Music → Choose folder → pick a folder on internal storage → look at the list.
+- **Expected:** each song once.
+- **Actual:** each song twice: "Folder · Sub" (file://) and "Device" (content://), because the list was only deduplicated by id.
+- **Evidence:** emulator, 2026-12-07.
+
+## [UI] Choose folder: the car refuses Android's folder picker
+- **Status: FIXED on branch `feature/settings` (2026-12-07); confirmed in the car with 0.5.7 on 2026-12-13 with a folder on a USB stick (tester: "works perfect"; no photo).** Choose folder now opens the app's own folder browser (car storage and every readable USB volume → folders → "Use this folder"). The folder is saved as a `file://` URI and walked on every scan (`LocalMusic.storageRoots` / `subfolders` / `scanDirectory`); `requestLegacyExternalStorage` lets Android 10 read it. Tests: `test/LocalMusicFolderTest`. Emulator: Car storage → Music → QA_Folder → Use this folder → "Folder: QA_Folder", its song from `Sub/` listed as "Folder · Sub" and played (`state=3`).
+- **Severity:** Medium
+- **Steps:** car build 0.5.6 → Music → Choose folder.
+- **Expected:** a folder picker.
+- **Actual:** BYD shows "Multimedia system does not support this operation." No exception reaches the app, so the old "no folder picker" note never appeared.
+- **Evidence:** car photo 2026-12-07 (Music tab, Choose folder dialog).
+
+## [UI] Bluetooth tab asks for notification access the car can't give
+- **Status: FIXED on branch `feature/settings` (2026-12-07).** On cars with BYD Media Center the ADB / notification-access text is no longer shown, and "setup needed" falls back to the "No Bluetooth music found" screen with the car's Bluetooth music button. The car log shows Bluetooth works without the access: AVRCP connected, title / Next / Previous worked, and step 4 (open Media Center and come back) started playback.
+- **Severity:** Low
+- **Steps:** car build 0.5.6 → Bluetooth tab with nothing playing.
+- **Expected:** no setup step the driver can't do in the car.
+- **Actual:** an orange text asks for `adb shell cmd notification allow_listener …`; the car doesn't open the settings page.
+- **Evidence:** car photos 2026-12-07 (Bluetooth tab, wheel button log "notification access MISSING" while AVRCP plays).
+
+## [UI] "Open the car's Bluetooth music" shows a list that includes the FM radio
+- **Status: FIXED on branch `feature/settings` (2026-12-07).** The button, and step 4 of starting Bluetooth, always open Media Center's Bluetooth Music (`com.byd.mediacenter.music.view.BTMusicActivity`), else Media Center itself, with no list. Media Center's Radio screen (`.radio.view.RadioActivity`) is never offered. Test: `test/CarBluetoothAppTest.bluetooth_always_opens_byd_media_center_bluetooth_music`.
+- **Severity:** Low
+- **Steps:** car build 0.5.6 → Bluetooth → Open the car's Bluetooth music.
+- **Expected:** Media Center opens on Bluetooth.
+- **Actual:** a list: Media Center, Radio, Bluetooth Music (all `com.byd.mediacenter`), Kuwo, KuGou Music.
+- **Evidence:** car photo 2026-12-07 (Bluetooth tab with the app list).
+
 ## [UI] Search query is ignored while a country station list is open
 - **Status: FIXED on branch `feature/settings` (2026-12-02; the tester confirmed the bug was still in the car build 0.5.4).** A query of 2+ characters now shows its search results even while a country is open (`AppModel.searchActive` is checked before `openCountry` in `CountriesTab`). The country stays open underneath: clearing the query, or Back (`AppModel.back()`), shows it again, and a second Back closes it. Test: `test/AppModelTest.search_shows_over_an_open_country_and_back_returns_to_the_country` (JVM; a cancelled scope keeps the directory search from running). Emulator: Armenia → type `jazz` → jazz results from the directory; Back hides the keyboard, Back returns to the Armenia list, Back returns to the country grid.
 - **Severity:** Medium
@@ -15,6 +84,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L30_search_while_country_open.png/.xml`; `Ui.kt` `CountriesTab` `when` order.
 
 ## [UI] Portrait: search country chips overflow and crush the last chip
+- **Status: FIXED on branch `feature/settings` (0.5.6, 2026-12-03).** The chip row scrolls sideways and each chip stays on one line. Emulator, portrait (`user_rotation 1`), `Islands`: five chips 21 px tall in one row. A swipe brings the sixth (British Virgin Islands) into view. The station list starts right below the chips.
 - **Severity:** Medium
 - **Steps:**
   1. Rotate to portrait (1080x1920).
@@ -34,6 +104,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L51_offline.png/.xml`; `AppModel.loadCountries` / `CountriesTab`.
 
 ## [UI] Country tile station count changes after opening the country
+- **Status: FIXED on branch `feature/settings` (0.5.6, 2026-12-03).** Opening a country no longer overwrites its tile, so the tile keeps the directory's total (plus the app's own stations). When the directory has more stations than the list holds (`RadioBrowser.COUNTRY_LIMIT` = 300), the list header says so, e.g. "Germany · The 288 most listened" (300 asked for, 12 with a repeated name dropped). A full list shows no number, because broken and same-name stations make it shorter than the tile's count. Test: `test/AppModelDirectoryTest.opening_a_country_keeps_its_tile_count_and_marks_a_capped_list`. Emulator: Germany 6666 before and after opening it; header "The 288 most listened".
 - **Severity:** Low
 - **Steps:** By countries → note `Russia 2494 Stations`, `Germany 5620 Stations`, `Armenia 56 Stations` → open each country → go back.
 - **Expected:** a consistent count.
@@ -49,6 +120,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L26_search_jazz.png`; `TopBar` TextField has no `keyboardOptions`/`keyboardActions`.
 
 ## [UI] No UI to choose a music folder: USB folder fallback is unreachable
+- **Status: FIXED on branch `feature/settings` (0.5.6, 2026-12-03).** Music has a "Choose folder" button (`OpenDocumentTree`). The app keeps read access (`takePersistableUriPermission`), shows "Folder: <name>" and scans the folder together with the media store. If the car has no document picker, the tab says "This car has no folder picker. Use Rescan for USB sticks." instead of crashing (EN/RU/HY). Emulator: a folder with `.nomedia` (not indexed) holding the QA tone → Choose folder → Allow → "QA Folder Tone · Folder · QAFolder" is listed and plays; after `am force-stop` and a restart it is still listed and resumes. With `com.android.documentsui` disabled, the message shows. **Car answers:** DiLink refuses Android's document picker (2026-12-07), so 0.5.7 replaced it with the app's own folder browser, which reads a folder on a USB stick (2026-12-13). See "Choose folder: the car refuses Android's folder picker" above.
 - **Severity:** Medium
 - **Steps:** open Local & USB. Look for a "choose folder" control.
 - **Expected:** a folder picker (`ActivityResultContracts.OpenDocumentTree`) so USB sticks that MediaStore does not index can be scanned. `LocalMusic.scanFolder` documents this as the fallback.
@@ -258,7 +330,7 @@ Positive path verified for the first time: a real `byte[]` `APP_REV_DATA` frame 
 - **Actual:** key log `19:04:01.629 [Activity] KEYCODE_MEDIA_NEXT DOWN scan=270 src=0x101` → `[Player] seekToNext`. Wheel Radio started the next radio station. At 19:04:40 the Bluetooth tab showed "Nothing playing" again.
 - **Cause:** `BluetoothBridge.active` and the chosen source live only in memory, so they reset with the process. After the restart the AVRCP service had connected (19:03:51) but reported no playing song, so `handle()` returned false and the key fell through to the radio. Starting the radio probably also took audio focus from Media Center, which pauses the phone.
 - **Evidence:** car photos of the key log, 2026-11-24 19:03:51–19:04:27. The log starts at 19:03:51 because `KeyLog` is in memory only.
-- **Fix (0.5.3, still to be confirmed in the car):** `BluetoothBridge.active` is saved (`bt_active` in the `radio` prefs) and restored on start. When Bluetooth was the last source, `RadioService` doesn't auto-play the radio (`[Player] Bluetooth was the last source: not starting the radio`). Media-button keys that reach the session go to Bluetooth while it is the source, like the activity and BYD routes. Playing any station clears the flag. The open tab was already remembered (`last_tab`). Verified on the emulator: Bluetooth tab and no auto-play after a restart with `bt_active=true`; the flag clears when the radio plays.
+- **Fix (0.5.3; confirmed in the car with 0.5.5 on 2026-12-03, including wheel Next/Previous after a restart, see "Car test 0.5.5" below):** `BluetoothBridge.active` is saved (`bt_active` in the `radio` prefs) and restored on start. When Bluetooth was the last source, `RadioService` doesn't auto-play the radio (`[Player] Bluetooth was the last source: not starting the radio`). Media-button keys that reach the session go to Bluetooth while it is the source, like the activity and BYD routes. Playing any station clears the flag. The open tab was already remembered (`last_tab`). Verified on the emulator: Bluetooth tab and no auto-play after a restart with `bt_active=true`; the flag clears when the radio plays.
 
 ## [AUDIO] Ավտոռադիո (am:01) returns HTTP 404 — fixed
 - **Severity:** Medium (a curated station near the top of the Armenia list; recovery retries 4 times over ~22 s, then skips).
@@ -314,3 +386,44 @@ Positive path verified for the first time: a real `byte[]` `APP_REV_DATA` frame 
 - **Media Center's `AudioDataService` (diagnostics result):** `com.byd.music.data.AudioDataService` binds without a permission (`connected, interface com.byd.mediacenter.api.IAudioDataService`). Its interface has 2 methods, `registerAudioDataListener(IAudioDataListener)` and `unregisterAudioDataListener(IAudioDataListener)`. `com.byd.mediacenter.api.IAudioDataListener` has 1 method, `onAudioDataChanged(byte[])`. `.main.MediaService` is guarded by `com.byd.mediacenter.STARTSERVER`, which is **signature** (BYD apps only). Media Center 1.0 also exports `.main.MediaActivity`, `.radio.view.RadioActivity`, `.music.view.BTMusicActivity` and the receiver `.MediaReceiver`.
   **Next step:** register a listener and log what `onAudioDataChanged` delivers (size and first bytes) while a Bluetooth song plays. The `byte[]` might be audio samples (for a visualiser) rather than song data with a cover. The name doesn't say which.
 - **Key log noise (not a bug):** the bursts of `[Activity] KEYCODE_DEL DOWN/UP scan=0 src=0x101` at 21:58:19 and 21:58:33, about 50 ms apart, were the tester deleting text in the search box with the on-screen keyboard. The key log records every key the activity sees, keyboard keys included.
+
+## [AUDIO] Car test 0.5.5 (BYD Yuan Plus, 2026-12-03): restart with Bluetooth as the last source, search and offline work
+- **Severity:** n/a (checks of the 0.5.5 changes and the 0.5.3 restart fix)
+- **Evidence:** 5 car photos of the key log and Bluetooth diagnostics, 21:13–21:14. Head unit: Android 10 (API 29), Qualcomm trinket, arm64, `com.byd.mediacenter` 1.0.
+- **Tester:** "everything is good". Search works properly (word search, search over an open country, the keyboard's Search key). With no internet, the Armenian stations are shown. Wheel Next and Previous work perfectly, also after the restart. There are no photos of those screens.
+- **Restart with Bluetooth as the last source: confirmed.** The key log starts at app start (`21:12:12.103`, it is kept in memory only): `[BT] Bluetooth was the last source` → `[Player] Bluetooth was the last source: not starting the radio` (`21:12:13.821`). The radio did not start, and Bluetooth was brought back:
+  - `21:12:14.082 AVRCP controller service connected` → `using Bluetooth (AVRCP) (com.android.bluetooth) [state 7]`. State 7 is `STATE_ERROR`: right after the start, the phone's AVRCP session was in an error state and not playing.
+  - Step 1 (play via AVRCP, `21:12:14.675`) did not start Bluetooth within 3 s. Steps 2 and 3 were "not available". Step 4 opened Media Center (`21:12:17.839`) and returned to Wheel Radio after 5.0 s, with Bluetooth playing (`21:12:22.920`). The log then shows `Bluetooth plays: step 4 worked`.
+  - Online covers: "Have a Cigar" took 2.1 s and "Maneater" took 0.6 s, both from iTunes.
+  - **Wheel Next/Previous after the restart:** the tester confirmed they work (they control the phone, not the radio). No key press was in the photographed part of the log.
+- **Observations (no action needed yet):**
+  - `[Player] Bluetooth was the last source: not starting the radio` appears a second time at `21:12:23.253`, just after the return from Media Center. The line is written in `RadioService.onCreate`, and the earlier lines are still in the in-memory log, so the process kept running and only the service was recreated. A `MediaSessionService` that plays nothing is not in the foreground, so it stopped once the activity left the front and came back with it. This is harmless here (`BluetoothBridge.start` runs again). While it lasts, though, the app has no media session in the background.
+  - Diagnostics list `AVRCP controller off` among the profile states (`getProfileConnectionState(12)`), but the AVRCP controller service is connected and playing ("Maneater", actions `0x244037`). On this car, profile 12 is not a reliable phone-connected signal. `onTabOpened` still works because A2DP sink and HFP client both read `connected`.
+  - Notification access is still `MISSING`, so other apps' media sessions are hidden and covers come only from the online lookup. Everything works without it, so granting it stays optional. It could let step 2 start Bluetooth without showing Media Center, give covers offline, and let the app follow Kuwo or KuGou. Item 1 of 0.5.4 (the ADB command shown, the Settings button hidden) was not photographed.
+  - Media Center `AudioDataService`: same result as 0.5.4 (binds without a permission; `IAudioDataListener.onAudioDataChanged(byte[])`; `.main.MediaService` needs the signature permission `STARTSERVER`). Registering a listener needs a code change first.
+- **Still not checked:** which key codes the wheel sends with the app in the background (CHANNEL_UP/DOWN vs. MEDIA_NEXT/PREVIOUS; see the CHANNEL_UP/DOWN entry above).
+
+## [AUDIO] RadioService stopped while Media Center was in front — fixed in 0.5.6
+- **Severity:** Low (seen in the 0.5.5 car log; no wrong behaviour reported)
+- **Evidence:** the 0.5.5 car log has `[Player] Bluetooth was the last source: not starting the radio` twice (21:12:13.821 and 21:12:23.253). The process kept running, but `RadioService` was destroyed and created again while Media Center was in front. A `MediaSessionService` that plays nothing lives only while a controller is bound, and `MainActivity` released its `MediaController` in `onStop`.
+- **Fix (`feature/settings`, 0.5.6):** `MainActivity` keeps the controller from `onCreate` to `onDestroy`, and connects again in `onStart` if the service went away (`onDisconnected`). The session and the BYD `APP_REV_DATA` receiver now stay up while another app is in front. Emulator: pause, Settings in front for 75 s, `dumpsys activity services` still shows the `RadioService` record created at launch. Back in the app it is the same record, and Play resumes. Instrumented suite: 62 tests, 0 failures, 1 skipped (the known CHANNEL_UP background limit).
+- **Still to check in the car:** the second "not starting the radio" line should be gone after Bluetooth starts through Media Center.
+
+## [AUDIO] Media Center `AudioDataService`: listener added to Bluetooth diagnostics (0.5.6)
+- **What:** Bluetooth diagnostics now register a listener on `com.byd.music.data.AudioDataService` for 30 s and log the first 6 `onAudioDataChanged(byte[])` calls (size, first 32 bytes in hex, readable text), then a total: `audio data: N calls, M bytes in 30 s`. The transaction codes are read from Media Center's own `IAudioDataService$Stub` / `IAudioDataListener$Stub` classes. Nothing acts on the data. Test: `test/MediaCenterAudioDataTest` (stand-in service; codes from fake stubs).
+- **To do in the car:** play a song from the phone over Bluetooth, open Settings → Show wheel button log → Bluetooth diagnostics, wait 30 s, and photograph the `audio data` lines. Readable title text, or a large picture-sized call, would mean the cover can come from Media Center. Many small calls of numbers would mean audio samples for a visualiser.
+
+## [AUDIO] Car test 0.5.7 (BYD Yuan Plus, 2026-12-13): wheel keys, home-screen strip and Bluetooth start work
+- **Severity:** n/a (checks of the 0.5.7 changes)
+- **Evidence:** 4 car photos, car clock 09:53–11:02: BYD home screen, the wheel button log (Keys and Bluetooth filters), and BYD's notification panel. "Version 0.5.7" is shown under the log.
+- **Confirmed:**
+  - **Wheel keys in front:** the wheel sends `KEYCODE_MEDIA_NEXT` (scan 270) and `KEYCODE_MEDIA_PREVIOUS` (scan 268), `src=0x101`, to the activity, and each press goes to the phone (`[BT] wheel NEXT -> Bluetooth`, `[BT] wheel PREVIOUS -> Bluetooth`). The song changed each time ("Behind Blue Eyes" → … → "Driver's Seat").
+  - **Home-screen media strip:** at 09:53 the strip shows "Music · Driver's Seat" while the phone plays over Bluetooth. In 0.5.6 it showed the paused radio. The label is "Music", not "Wheel Radio", so the strip may be following Media Center rather than `BluetoothMediaSession`. The driver sees the right song either way.
+  - **Bluetooth tab starts Bluetooth, with the 1 s AVRCP wait:** `09:54:30.611` tab opened → step 1 AVRCP (`30.629`) → steps 2 and 3 not available (`31.63`, after 1 s instead of 3 s) → step 4 opens Bluetooth Music (`com.byd.mediacenter/.music.view.BTMusicActivity`, not the list and not the FM radio) at `31.791` → back to Wheel Radio after 5.0 s, Bluetooth still silent (`36.883`) → song "Driver's Seat" (`37.471`) → `Bluetooth plays: step 4 worked` (`39.804`). From the tab tap to playback took 9.2 s (11 s in 0.5.6).
+  - **Radio notification:** BYD's notification panel shows Wheel Radio's media notification ("Relax FM Instrumental", "The Russian Federation · instrumental", the station logo, ⏮ ⏸ ⏭). BYD writes its age as "0minute ago".
+- **Observations (no action needed yet):**
+  - The phone started 2.9 s after Wheel Radio came back from Media Center. Media Center kept the Bluetooth source, so returning at the 5 s limit was fine. If it starts failing, the limit (`CAR_APP_MAX_WAIT_MS`) could go up to about 8 s.
+  - The log shows `home-screen media: back to the player` / `showing Bluetooth` twice between 09:54:26 and 09:54:30. This was a bug, fixed in 0.5.8: see "Bluetooth tab opened right after picking a station" at the top.
+  - The home screen shows a plain "Wheel Radio" card from BYD's launcher, without the 0.5.7 widget's buttons. It is not known yet whether BYD's launcher can hold Android widgets.
+- **Folder browser:** the tester reports that Choose folder (the app's own folder browser) works perfectly with a folder on a USB stick. There is no photo.
+- **Not checked (no photos):** the second `not starting the radio` line being gone after Media Center (0.5.6 service fix); the online cover lines (the Covers filter is off); Media Center `AudioDataService` diagnostics (`audio data: …`); wheel keys with the app in the background.

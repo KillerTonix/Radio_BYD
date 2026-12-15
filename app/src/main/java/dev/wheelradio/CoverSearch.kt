@@ -33,21 +33,38 @@ object CoverSearch {
         val key = "${norm(artist)}|${norm(title)}|${norm(album)}"
         synchronized(cache) { if (cache.containsKey(key)) return cache[key] }
         var failed = false
-        val hit = listOf(
-            "iTunes" to {
-                val term = URLEncoder.encode("$artist $title", "UTF-8")
-                pickItunes(get("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=15"), artist, title, album)
-            },
-            "Deezer" to {
-                val q = URLEncoder.encode("artist:\"$artist\" track:\"$title\"", "UTF-8")
-                pickDeezer(get("https://api.deezer.com/search?q=$q&limit=15"), artist, title, album)
-            },
-        ).firstNotNullOfOrNull { (service, search) ->
+        val hit = queryTitles(title).flatMap { query ->
+            listOf(
+                "iTunes" to {
+                    val term = URLEncoder.encode("$artist $query", "UTF-8")
+                    pickItunes(get("https://itunes.apple.com/search?term=$term&media=music&entity=song&limit=15"), artist, title, album)
+                },
+                "Deezer" to {
+                    val q = URLEncoder.encode("artist:\"$artist\" track:\"$query\"", "UTF-8")
+                    pickDeezer(get("https://api.deezer.com/search?q=$q&limit=15"), artist, title, album)
+                },
+            )
+        }.firstNotNullOfOrNull { (service, search) ->
             runCatching(search).onFailure { failed = true }.getOrNull()?.let { Hit(it, service) }
         }
         // A network failure isn't "no cover": try again next time the song comes up.
         if (hit != null || !failed) synchronized(cache) { cache[key] = hit }
         return hit
+    }
+
+    /**
+     * What to search for: the title without its extras first, then the full title if that finds nothing. Car test
+     * 0.5.6: "Babe I'm Gonna Leave You - 1990 Remaster" by Led Zeppelin found no cover, because the directories
+     * call it "Babe I'm Gonna Leave You (Remaster)" and a search with "- 1990 Remaster" in it misses it. Results
+     * still have to match the full title the usual way ([sameTitle] ignores the extras).
+     */
+    internal fun queryTitles(title: String): List<String> {
+        val plain = title
+            .replace(Regex("""[(\[][^)\]]*[)\]]"""), " ") // (Live), [Remastered 2011], (feat. …)
+            .replace(Regex("""\s[-–—]\s.*$"""), " ") // "- 1990 Remaster", "- Live at Wembley"
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        return listOf(plain, title.trim()).filter { it.isNotEmpty() }.distinct()
     }
 
     /** The best iTunes result's cover, enlarged from 100 px to 600 px. */
