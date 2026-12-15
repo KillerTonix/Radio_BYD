@@ -13,7 +13,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** emulator logcat 2026-12-15 23:33; `curl -r 0-2000 https://de.auroramedia.am/<mount>` → 403 for all four.
 
 ## [UI] Bluetooth tab opened right after picking a station: the radio takes over again
-- **Status: FIXED on branch `feature/settings` (0.5.8, 2026-12-13); waiting for a car test.** If the phone still reads "playing" when the tab opens, `BluetoothBridge.onTabOpened` now pauses the radio, makes Bluetooth the source and sends the phone "play", which cancels the pause that is on its way. The key log says `Bluetooth tab opened: Bluetooth plays, the radio stops`. Test: `test/BluetoothTabTest.opening_the_tab_while_the_phone_still_reads_playing_stops_the_radio`; on the old code it fails with "expected to be true" (the radio wasn't paused). The emulator has no Bluetooth player, so the car has to confirm it.
+- **Status: FIXED in 0.5.8 and CONFIRMED IN THE CAR (owner's car test 2026-12-15: "everything works"; no photo or log).** If the phone still reads "playing" when the tab opens, `BluetoothBridge.onTabOpened` now pauses the radio, makes Bluetooth the source and sends the phone "play", which cancels the pause that is on its way. The key log says `Bluetooth tab opened: Bluetooth plays, the radio stops`. Test: `test/BluetoothTabTest.opening_the_tab_while_the_phone_still_reads_playing_stops_the_radio`; on the old code it fails with "expected to be true" (the radio wasn't paused). The emulator has no Bluetooth player, so the car has to confirm it.
 - **Severity:** Low
 - **Steps:** car build 0.5.7 → the phone plays over Bluetooth → pick a radio station → open the Bluetooth tab within about a second.
 - **Expected:** the radio stops and the phone plays.

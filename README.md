@@ -5,7 +5,7 @@ head unit (DiLink, Android 10), controlled from the steering wheel.
 
 ![Now playing: the big player shown after a few seconds without touching the screen](docs/screenshots/now-playing.jpg)
 
-Current version: **0.5.8** (versionCode 15).
+Current version: **0.5.8** (versionCode 15). Download `wheel-radio-car-0.5.8.apk` from [Releases](https://github.com/KillerTonix/Radio_BYD/releases/latest).
 
 ## Screenshots
 
