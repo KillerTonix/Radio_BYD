@@ -4,6 +4,14 @@ Screenshots and dumps referenced below are in
 `QA scratch folder ui/ (local only, not committed)`.
 Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 
+## [UI] Bluetooth tab opened right after picking a station: the radio takes over again
+- **Status: FIXED on branch `feature/settings` (0.5.8, 2026-12-13); waiting for a car test.** If the phone still reads "playing" when the tab opens, `BluetoothBridge.onTabOpened` now pauses the radio, makes Bluetooth the source and sends the phone "play", which cancels the pause that is on its way. The key log says `Bluetooth tab opened: Bluetooth plays, the radio stops`. Test: `test/BluetoothTabTest.opening_the_tab_while_the_phone_still_reads_playing_stops_the_radio`; on the old code it fails with "expected to be true" (the radio wasn't paused). The emulator has no Bluetooth player, so the car has to confirm it.
+- **Severity:** Low
+- **Steps:** car build 0.5.7 → the phone plays over Bluetooth → pick a radio station → open the Bluetooth tab within about a second.
+- **Expected:** the radio stops and the phone plays.
+- **Actual (from the log):** picking the station sends the phone "pause" and makes the radio the source (`09:54:26.660 home-screen media: back to the player`). The tab opened while the phone still read "playing" (`09:54:27.042 showing Bluetooth`), so `onTabOpened` only marked Bluetooth as the source and didn't stop the radio. The station kept starting, and when it played it took the source back (`09:54:28.773 back to the player`). The tab had to be opened again (`09:54:30.611 Bluetooth tab opened: switching to Bluetooth`), and that start took 9 s because the phone had paused by then. This reading comes from the code: only `onTabOpened` makes Bluetooth the source without writing a log line, and only a playing station gives it back.
+- **Evidence:** car photo 2026-12-13 (wheel button log, Bluetooth filter, 09:54:26–09:54:30).
+
 ## [UI] No online cover for "Song - 1990 Remaster" style titles
 - **Status: FIXED on branch `feature/settings` (0.5.7, 2026-12-07).** The lookup searches with the title without its extras first, then with the full title (`CoverSearch.queryTitles`); results are still matched against the full title as before. iTunes check: "Led Zeppelin Babe I'm Gonna Leave You - 1990 Remaster" returns other Led Zeppelin songs, "Led Zeppelin Babe I'm Gonna Leave You" returns the song first. Test: `test/CoverSearchTest.searches_with_the_plain_title_first_then_the_full_one`.
 - **Severity:** Low
@@ -18,7 +26,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** car photos 2026-12-07 (wheel button log, about half of it cover lines).
 
 ## [UI] Home-screen media strip shows the paused radio while Bluetooth plays
-- **Status: FIX WAITING FOR A CAR TEST on branch `feature/settings` (0.5.7, 2026-12-07).** While Bluetooth is the source, `BluetoothMediaSession` publishes a second Wheel Radio media session with the phone's song, cover and play state; its buttons and the media keys it gets go to `BluetoothBridge`. It is released when the radio or a local song plays again. Unit tests: `test/BluetoothMediaSessionTest`. The emulator has no Bluetooth player, so only the "no extra session while Bluetooth isn't the source" case was checked there. Whether BYD's strip picks this session needs the car (the key log shows "home-screen media: showing Bluetooth").
+- **Status: CONFIRMED IN THE CAR (0.5.7, 2026-12-13), see "Car test 0.5.7" below.** The strip shows the phone's song while Bluetooth plays. It is labelled "Music", not "Wheel Radio", so it may be following Media Center's session rather than ours. While Bluetooth is the source, `BluetoothMediaSession` publishes a second Wheel Radio media session with the phone's song, cover and play state; its buttons and the media keys it gets go to `BluetoothBridge`. It is released when the radio or a local song plays again. Unit tests: `test/BluetoothMediaSessionTest`. The emulator has no Bluetooth player, so only the "no extra session while Bluetooth isn't the source" case was checked there. Whether BYD's strip picks this session needs the car (the key log shows "home-screen media: showing Bluetooth").
 - **Severity:** Low
 - **Steps:** car build 0.5.6 → play the phone over Bluetooth from Wheel Radio → Home.
 - **Expected:** the strip shows the phone's song with ⏸.
@@ -34,7 +42,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** emulator, 2026-12-07.
 
 ## [UI] Choose folder: the car refuses Android's folder picker
-- **Status: FIXED on branch `feature/settings` (2026-12-07).** Choose folder now opens the app's own folder browser (car storage and every readable USB volume → folders → "Use this folder"). The folder is saved as a `file://` URI and walked on every scan (`LocalMusic.storageRoots` / `subfolders` / `scanDirectory`); `requestLegacyExternalStorage` lets Android 10 read it. Tests: `test/LocalMusicFolderTest`. Emulator: Car storage → Music → QA_Folder → Use this folder → "Folder: QA_Folder", its song from `Sub/` listed as "Folder · Sub" and played (`state=3`).
+- **Status: FIXED on branch `feature/settings` (2026-12-07); confirmed in the car with 0.5.7 on 2026-12-13 with a folder on a USB stick (tester: "works perfect"; no photo).** Choose folder now opens the app's own folder browser (car storage and every readable USB volume → folders → "Use this folder"). The folder is saved as a `file://` URI and walked on every scan (`LocalMusic.storageRoots` / `subfolders` / `scanDirectory`); `requestLegacyExternalStorage` lets Android 10 read it. Tests: `test/LocalMusicFolderTest`. Emulator: Car storage → Music → QA_Folder → Use this folder → "Folder: QA_Folder", its song from `Sub/` listed as "Folder · Sub" and played (`state=3`).
 - **Severity:** Medium
 - **Steps:** car build 0.5.6 → Music → Choose folder.
 - **Expected:** a folder picker.
@@ -104,7 +112,7 @@ Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 - **Evidence:** `L26_search_jazz.png`; `TopBar` TextField has no `keyboardOptions`/`keyboardActions`.
 
 ## [UI] No UI to choose a music folder: USB folder fallback is unreachable
-- **Status: FIXED on branch `feature/settings` (0.5.6, 2026-12-03).** Music has a "Choose folder" button (`OpenDocumentTree`). The app keeps read access (`takePersistableUriPermission`), shows "Folder: <name>" and scans the folder together with the media store. If the car has no document picker, the tab says "This car has no folder picker. Use Rescan for USB sticks." instead of crashing (EN/RU/HY). Emulator: a folder with `.nomedia` (not indexed) holding the QA tone → Choose folder → Allow → "QA Folder Tone · Folder · QAFolder" is listed and plays; after `am force-stop` and a restart it is still listed and resumes. With `com.android.documentsui` disabled, the message shows. **Still to check in the car:** whether DiLink ships the document picker, and whether a USB stick shows up in it.
+- **Status: FIXED on branch `feature/settings` (0.5.6, 2026-12-03).** Music has a "Choose folder" button (`OpenDocumentTree`). The app keeps read access (`takePersistableUriPermission`), shows "Folder: <name>" and scans the folder together with the media store. If the car has no document picker, the tab says "This car has no folder picker. Use Rescan for USB sticks." instead of crashing (EN/RU/HY). Emulator: a folder with `.nomedia` (not indexed) holding the QA tone → Choose folder → Allow → "QA Folder Tone · Folder · QAFolder" is listed and plays; after `am force-stop` and a restart it is still listed and resumes. With `com.android.documentsui` disabled, the message shows. **Car answers:** DiLink refuses Android's document picker (2026-12-07), so 0.5.7 replaced it with the app's own folder browser, which reads a folder on a USB stick (2026-12-13). See "Choose folder: the car refuses Android's folder picker" above.
 - **Severity:** Medium
 - **Steps:** open Local & USB. Look for a "choose folder" control.
 - **Expected:** a folder picker (`ActivityResultContracts.OpenDocumentTree`) so USB sticks that MediaStore does not index can be scanned. `LocalMusic.scanFolder` documents this as the fallback.
@@ -396,3 +404,18 @@ Positive path verified for the first time: a real `byte[]` `APP_REV_DATA` frame 
 ## [AUDIO] Media Center `AudioDataService`: listener added to Bluetooth diagnostics (0.5.6)
 - **What:** Bluetooth diagnostics now register a listener on `com.byd.music.data.AudioDataService` for 30 s and log the first 6 `onAudioDataChanged(byte[])` calls (size, first 32 bytes in hex, readable text), then a total: `audio data: N calls, M bytes in 30 s`. The transaction codes are read from Media Center's own `IAudioDataService$Stub` / `IAudioDataListener$Stub` classes. Nothing acts on the data. Test: `test/MediaCenterAudioDataTest` (stand-in service; codes from fake stubs).
 - **To do in the car:** play a song from the phone over Bluetooth, open Settings → Show wheel button log → Bluetooth diagnostics, wait 30 s, and photograph the `audio data` lines. Readable title text, or a large picture-sized call, would mean the cover can come from Media Center. Many small calls of numbers would mean audio samples for a visualiser.
+
+## [AUDIO] Car test 0.5.7 (BYD Yuan Plus, 2026-12-13): wheel keys, home-screen strip and Bluetooth start work
+- **Severity:** n/a (checks of the 0.5.7 changes)
+- **Evidence:** 4 car photos, car clock 09:53–11:02: BYD home screen, the wheel button log (Keys and Bluetooth filters), and BYD's notification panel. "Version 0.5.7" is shown under the log.
+- **Confirmed:**
+  - **Wheel keys in front:** the wheel sends `KEYCODE_MEDIA_NEXT` (scan 270) and `KEYCODE_MEDIA_PREVIOUS` (scan 268), `src=0x101`, to the activity, and each press goes to the phone (`[BT] wheel NEXT -> Bluetooth`, `[BT] wheel PREVIOUS -> Bluetooth`). The song changed each time ("Behind Blue Eyes" → … → "Driver's Seat").
+  - **Home-screen media strip:** at 09:53 the strip shows "Music · Driver's Seat" while the phone plays over Bluetooth. In 0.5.6 it showed the paused radio. The label is "Music", not "Wheel Radio", so the strip may be following Media Center rather than `BluetoothMediaSession`. The driver sees the right song either way.
+  - **Bluetooth tab starts Bluetooth, with the 1 s AVRCP wait:** `09:54:30.611` tab opened → step 1 AVRCP (`30.629`) → steps 2 and 3 not available (`31.63`, after 1 s instead of 3 s) → step 4 opens Bluetooth Music (`com.byd.mediacenter/.music.view.BTMusicActivity`, not the list and not the FM radio) at `31.791` → back to Wheel Radio after 5.0 s, Bluetooth still silent (`36.883`) → song "Driver's Seat" (`37.471`) → `Bluetooth plays: step 4 worked` (`39.804`). From the tab tap to playback took 9.2 s (11 s in 0.5.6).
+  - **Radio notification:** BYD's notification panel shows Wheel Radio's media notification ("Relax FM Instrumental", "The Russian Federation · instrumental", the station logo, ⏮ ⏸ ⏭). BYD writes its age as "0minute ago".
+- **Observations (no action needed yet):**
+  - The phone started 2.9 s after Wheel Radio came back from Media Center. Media Center kept the Bluetooth source, so returning at the 5 s limit was fine. If it starts failing, the limit (`CAR_APP_MAX_WAIT_MS`) could go up to about 8 s.
+  - The log shows `home-screen media: back to the player` / `showing Bluetooth` twice between 09:54:26 and 09:54:30. This was a bug, fixed in 0.5.8: see "Bluetooth tab opened right after picking a station" at the top.
+  - The home screen shows a plain "Wheel Radio" card from BYD's launcher, without the 0.5.7 widget's buttons. It is not known yet whether BYD's launcher can hold Android widgets.
+- **Folder browser:** the tester reports that Choose folder (the app's own folder browser) works perfectly with a folder on a USB stick. There is no photo.
+- **Not checked (no photos):** the second `not starting the radio` line being gone after Media Center (0.5.6 service fix); the online cover lines (the Covers filter is off); Media Center `AudioDataService` diagnostics (`audio data: …`); wheel keys with the app in the background.

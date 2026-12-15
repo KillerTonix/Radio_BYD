@@ -14,6 +14,7 @@ import android.media.session.MediaSessionManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import java.util.concurrent.Executors
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaMetadataCompat
@@ -55,7 +56,7 @@ object BluetoothBridge {
             changed()
         }
     var isPlaying by mutableStateOf(false)
-        private set
+        @VisibleForTesting internal set
     /** Song length in ms, 0 when the source doesn't say. */
     var durationMs by mutableStateOf(0L)
         private set
@@ -468,7 +469,16 @@ object BluetoothBridge {
 
     /** The Bluetooth tab was opened by the driver: make Bluetooth the source, like the car's own media app. */
     fun onTabOpened(pauseRadio: () -> Unit) {
-        if (isPlaying) { active = true; return }
+        if (isPlaying) {
+            // Car test 0.5.7: just after a station was picked, the phone still reads "playing" (the pause we sent
+            // hasn't landed yet). Only marking Bluetooth as the source left the station starting, which took the
+            // source back a second later, and the tab had to be opened again. Stop the radio, keep the phone on.
+            KeyLog.add("BT", "Bluetooth tab opened: Bluetooth plays, the radio stops")
+            pauseRadio()
+            active = true
+            controller?.transportControls?.play()
+            return
+        }
         val phone = phoneConnected()
         if (phone == false) {
             KeyLog.add("BT", "Bluetooth tab: no phone connected, the radio keeps playing")
