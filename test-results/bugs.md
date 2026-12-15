@@ -4,6 +4,14 @@ Screenshots and dumps referenced below are in
 `QA scratch folder ui/ (local only, not committed)`.
 Device: emulator-5554, API 29, 1920x1080 @160dpi (portrait = `user_rotation 1`).
 
+## [AUDIO] Aurora Media host answers HTTP 403: four curated Armenian stations are silent
+- **Status: OPEN (found 2026-12-15 while testing the 0.5.8 release build).** The station list was not edited (guardrail). It may be geo-blocking of the test PC's network, so it needs a check from Armenia or from the car before any URL changes.
+- **Severity:** Medium (content). The player retries 3 times, then skips to the next station, so each one costs the driver about 26 s of silence.
+- **Steps:** release build 0.5.8 on the emulator → Radio → Armenia → Ավտոռադիո.
+- **Expected:** the station plays.
+- **Actual:** "Can't reach the station – retrying (1/3)…", then the auto-skip to the next station. The key log says `[Player] error: ERROR_CODE_IO_BAD_HTTP_STATUS HTTP 403 on "Ավտոռադիո"`. From the dev PC, every mount on `de.auroramedia.am` returns `403 text/html` (also with a browser User-Agent), not only Ավտոռադիո: `am:01` Ավտոռադիո `/autoradio`, `am:09` Ռադիո Ավրորա `/aurora.mp3`, `am:16` Ռադիո Ջազ `/jazz.mp3`, `am:29` Ռադիո Kiss FM `/kissfm.mp3`. On 2026-11-24 the same mounts answered 206 `audio/mpeg`.
+- **Evidence:** emulator logcat 2026-12-15 23:33; `curl -r 0-2000 https://de.auroramedia.am/<mount>` → 403 for all four.
+
 ## [UI] Bluetooth tab opened right after picking a station: the radio takes over again
 - **Status: FIXED on branch `feature/settings` (0.5.8, 2026-12-13); waiting for a car test.** If the phone still reads "playing" when the tab opens, `BluetoothBridge.onTabOpened` now pauses the radio, makes Bluetooth the source and sends the phone "play", which cancels the pause that is on its way. The key log says `Bluetooth tab opened: Bluetooth plays, the radio stops`. Test: `test/BluetoothTabTest.opening_the_tab_while_the_phone_still_reads_playing_stops_the_radio`; on the old code it fails with "expected to be true" (the radio wasn't paused). The emulator has no Bluetooth player, so the car has to confirm it.
 - **Severity:** Low
